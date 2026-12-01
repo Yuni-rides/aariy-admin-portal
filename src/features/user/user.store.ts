@@ -11,6 +11,7 @@ type UserStore = {
 
   updateProfile: (dto: UpdateProfileDto) => Promise<Result>;
   changePassword: (dto: ChangePasswordDto) => Promise<Result>;
+  
 };
 
 export const useUserStore = create<UserStore>((set) => ({

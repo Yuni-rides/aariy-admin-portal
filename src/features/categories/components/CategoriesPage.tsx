@@ -111,6 +111,9 @@ const selected = useMemo(
         : { variant: "destructive", title: "Couldn't save", description: res.message },
     );
 const handleSubmit = async (dto: CreateCategoryDto) => {
+console.log("[handleSubmit]",dto)
+
+  
     const { file, ...restDto } = dto;
     let uploadedKey: string | undefined;
 

@@ -57,26 +57,45 @@ export function getCategoryPath(list: Category[], id: string): Category[] {
   return path;
 }
 
+
+
+const toFlatList = (list: Category[]): Category[] => {
+  const map = new Map<string, Category>();
+  const walk = (nodes: Category[]) => {
+    for (const node of nodes) {
+      if (!map.has(node.id)) map.set(node.id, node);
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(list);
+  return Array.from(map.values());
+};
+
+
 export function getCategoryDepth(list: Category[], id: string) {
-  return getCategoryPath(list, id).length;
-}
+  const flat = toFlatList(list);
+return getCategoryPath(flat, id).length;}
 
 export function getDescendantIds(list: Category[], id: string): string[] {
-  const children = list.filter((c) => c.parentId === id);
-  return children.flatMap((c) => [c.id, ...getDescendantIds(list, c.id)]);
+  const flat = toFlatList(list);
+  const children = flat.filter((c) => c.parentId === id);
+  return children.flatMap((c) => [c.id, ...getDescendantIds(flat, c.id)]);
 }
 
 export function hasChildren(list: Category[], id: string) {
-  return list.some((c) => c.parentId === id);
+  const flat = toFlatList(list);
+  const target = flat.find((c) => c.id === id);
+  return Boolean(target?.children?.length) || flat.some((c) => c.parentId === id);
 }
-
 /** A category can take sub-categories if it holds no products and is above the max depth. */
 export function canHaveChildren(list: Category[], id: string) {
-  const category = list.find((c) => c.id === id);
+  const flat = toFlatList(list);
+  const category = flat.find((c) => c.id === id);
+  if (!category) return false;
+
   return (
-    !!category &&
-    category.productCount === 0 &&
-    getCategoryDepth(list, id) < MAX_CATEGORY_DEPTH
+    (category.productCount ?? 0) === 0 &&
+    getCategoryDepth(flat, id) < MAX_CATEGORY_DEPTH
   );
 }
 

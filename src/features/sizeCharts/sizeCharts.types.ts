@@ -12,4 +12,14 @@ export type SizeChart = {
   rows: string[][];
 };
 
-export type CreateSizeChartDto = Omit<SizeChart, "id">;
+// export type CreateSizeChartDto = Omit<SizeChart, "id">;
+
+
+export type CreateSizeChartDto = Omit<SizeChart, "id" | "createdAt" | "updatedAt">;
+
+export type CreateSizeChartResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data?: SizeChart;
+};

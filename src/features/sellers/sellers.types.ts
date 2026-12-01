@@ -1,3 +1,5 @@
+import { ProductStatus } from "../products/products.types";
+
 export type SellerStatus =
 | "ONBOARDING"
   | "SUBMITTED"
@@ -270,7 +272,7 @@ export type GetSellersApiResponse = {
       limit: number;
       total: number;
     };
-    counts: SellerCounts;
+    counts?: SellerCounts | null;
   };
 };
 
@@ -377,4 +379,15 @@ export type CityItem = {
   isActive?: boolean;
   countryId?: string;
   regionId?: string;
+};
+
+
+export type ApproveProductResponse = {
+  status: boolean;
+  code?: string;
+  message: string;
+  data?: {
+    id: string;
+    status: ProductStatus;
+  };
 };

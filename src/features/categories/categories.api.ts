@@ -30,9 +30,11 @@ const res = await http.get<GetCategoriesResponse>(`/admin/categories/tree?${para
 
 
   createCategory: async (payload: CreateCategoryDto): Promise<CreateParentCategoryResponse> => {
+        console.log( "[create category Payload",payload)
+
     const res = await http.post<CreateParentCategoryResponse>("admin/categories", payload);
 
-    console.log( "[create category Payload",res.data)
+    console.log( "[create category response",res.data)
     return res.data;
   },
 

@@ -13,6 +13,8 @@ export type CategoryField = {
   isFilterable: boolean;
   sortOrder: number;
   isActive: boolean;
+  requiresSizeChart:boolean
+
 };
 export type Category = {
 
@@ -41,12 +43,13 @@ updatedAt? :Date | null
 
   
   /** Curated categories are indexed by search engines. */
-  isCurated: boolean;
+  // isCurated: boolean;
 
 
   breadcrumb?: CategoryBreadcrumbItem[];
   children?: Category[];
   fields?: CategoryField[];
+  requiresSizeChart? :boolean
 };
 
 
@@ -130,6 +133,7 @@ export type CategoryFieldPayload = {
   isRequired?: boolean;
   isVariant?: boolean;
   isFilterable?: boolean;
+  requiresSizeChart? :boolean |false
 };
 
 export type CreateCategoryDto = {
@@ -143,8 +147,9 @@ export type CreateCategoryDto = {
   sortOrder: number;
   showInMenu?: boolean | null;
   isActive?: boolean | null;
-  isCurated?: boolean | null;
+  // isCurated?: boolean | null;
   fields?: CategoryFieldPayload[];
+  requiresSizeChart : boolean | false,
 };
 
 export type DeleteCategoryResponse = {

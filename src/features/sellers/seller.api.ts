@@ -1,5 +1,6 @@
 import { http } from "@/shared/api/http";
 import {
+  ApproveProductResponse,
   CityItem,
   CountriesApiResponse,
   
@@ -397,6 +398,14 @@ getCities: async (params: {
     return res.data;
   },
 
+
+
+  approveProduct: async (productId: string): Promise<ApproveProductResponse> => {
+  const res = await http.post<ApproveProductResponse>(
+    `/admin/products/${productId}/approve`,
+  );
+  return ((res as any)?.data ?? res) as ApproveProductResponse;
+},
 };
 const ACTION_TO_STATUS_MAP: Record<SellerReviewAction, SellerStatus> = {
   APPROVED: "APPROVED",
@@ -405,3 +414,5 @@ const ACTION_TO_STATUS_MAP: Record<SellerReviewAction, SellerStatus> = {
   SUSPEND: "SUSPENDED",
   REACTIVATE: "APPROVED",
 };
+
+

@@ -152,6 +152,10 @@ try {
       imageKey: dto.imageKey || null,
       parentId: dto.parentId || null,
       sortOrder: dto.sortOrder,
+      showInMenu:dto.showInMenu,
+      isActive:dto.isActive,
+      fields:dto.fields,
+      requiresSizeChart:dto.requiresSizeChart ?? false
     };
 
     const res = await categoryApi.createCategory(payload);
