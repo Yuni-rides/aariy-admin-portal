@@ -16,6 +16,7 @@ import {
   Menu,
   User,
   LogOut,
+  Library,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Categories", icon: FolderTree, href: "/categories", ready: true },
   { label: "Sellers", icon: Store, href: "/sellers", ready: true },
   { label: "Products", icon: Package, href: "/products", ready: true },
+  { label: "Collections", icon: Library, href: "/collections", ready: true },
   { label: "Users", icon: Users, href: "/users", ready: true },
   { label: "Orders", icon: ShoppingBag, href: "/orders", ready: true },
   { label: "Tier Management", icon: Layers, href: "/tiers", ready: true },
