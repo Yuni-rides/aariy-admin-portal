@@ -1,21 +1,20 @@
 import { create } from "zustand";
-import { PlatformUser, UsersFilter } from "./users.types";
-import { USERS_MOCK } from "./users.mock";
-import { hasDeletionRequest, matchesView } from "./users.helpers";
+import { PlatformUser, UserCounts, UsersFilter } from "./users.types";
+import { usersApi, mapUser, VIEW_TO_STATUS } from "./users.api";
 
 type Result = { success: boolean; message: string };
+
+const EMPTY_COUNTS: UserCounts = { ACTIVE: 0, SUSPENDED: 0, PENDING_DELETION: 0, DELETED: 0, ALL: 0 };
 
 type UsersStore = {
   loading: boolean;
   saving: boolean;
   error: string | null;
-  allUsers: PlatformUser[];
-  /** Current page of the filtered list. */
   users: PlatformUser[];
-  /** Total rows matching the filter (all pages). */
   total: number;
   page: number;
   limit: number;
+  counts: UserCounts;
 
   fetchUsers: (page?: number, limit?: number, filter?: UsersFilter, search?: string) => Promise<void>;
   suspendUser: (id: string, reason: string) => Promise<Result>;
@@ -25,68 +24,57 @@ type UsersStore = {
   declineDeletion: (id: string) => Promise<Result>;
 };
 
-const applyFilter = (list: PlatformUser[], filter?: UsersFilter, search?: string) => {
-  const q = search?.trim().toLowerCase();
-  const qDigits = q?.replace(/\D/g, "");
-  return list.filter(
-    (u) =>
-      matchesView(u, filter?.view) &&
-      (!filter?.type || u.type === filter.type) &&
-      (!q ||
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (!!qDigits && u.mobile.replace(/\D/g, "").includes(qDigits))),
-  );
-};
-
 export const useUsersStore = create<UsersStore>((set, get) => {
-  let lastFilter: UsersFilter | undefined;
-  let lastSearch: string | undefined;
+  // Typing in search fires overlapping requests; only the latest may write.
+  let requestSeq = 0;
 
-  const source = () => (get().allUsers.length ? get().allUsers : USERS_MOCK);
-
-  // Mirrors what a paginated API returns: one page of rows plus the total.
-  const commit = (allUsers: PlatformUser[], page = get().page, limit = get().limit) => {
-    const filtered = applyFilter(allUsers, lastFilter, lastSearch);
-    const lastPage = Math.max(1, Math.ceil(filtered.length / limit));
-    const safePage = Math.min(page, lastPage);
-    set({
-      allUsers,
-      users: filtered.slice((safePage - 1) * limit, safePage * limit),
-      total: filtered.length,
-      page: safePage,
-      limit,
-    });
-  };
-
-  const find = (id: string) => source().find((u) => u.id === id);
-
+  const find = (id: string) => get().users.find((u) => u.id === id);
   const patch = (id: string, changes: Partial<PlatformUser>) =>
-    commit(source().map((u) => (u.id === id ? { ...u, ...changes } : u)));
+    set({ users: get().users.map((u) => (u.id === id ? { ...u, ...changes } : u)) });
 
   return {
     loading: false,
     saving: false,
     error: null,
-    allUsers: [],
     users: [],
     total: 0,
     page: 1,
     limit: 10,
+    counts: EMPTY_COUNTS,
 
     fetchUsers: async (page = 1, limit = 10, filter, search) => {
-      lastFilter = filter;
-      lastSearch = search;
+      const seq = ++requestSeq;
       set({ loading: true, error: null });
       try {
-        // TODO(api): const res = await usersApi.getUsers(page, limit, filter, search);
-        commit(source(), page, limit);
-        set({ loading: false });
+        const res = await usersApi.getUsers({
+          page,
+          limit,
+          search,
+          type: filter?.type,
+          status: filter?.view ? VIEW_TO_STATUS[filter.view] : undefined,
+        });
+        if (seq !== requestSeq) return;
+        const { data, meta, counts } = res.data;
+        set({
+          users: data.map(mapUser),
+          total: meta.total,
+          page: meta.page,
+          limit: meta.limit,
+          counts: counts ?? EMPTY_COUNTS,
+          loading: false,
+        });
       } catch (e: any) {
-        set({ error: e?.response?.data?.message ?? "Something went wrong", loading: false });
+        if (seq !== requestSeq) return;
+        set({
+          users: [],
+          total: 0,
+          error: e?.response?.data?.message ?? "Something went wrong",
+          loading: false,
+        });
       }
     },
 
+    // ── Actions: endpoints pending, local only ──────────────
     suspendUser: async (id, reason) => {
       if (!reason.trim()) return { success: false, message: "Add a reason for the suspension" };
       const user = find(id);
@@ -94,21 +82,14 @@ export const useUsersStore = create<UsersStore>((set, get) => {
       if (user.status !== "ACTIVE") return { success: false, message: "Only active users can be suspended" };
       set({ saving: true });
       // TODO(api): await usersApi.suspendUser(id, { reason });
-      // Suspending also ends every session, so the user is signed out right away.
-      patch(id, {
-        status: "SUSPENDED",
-        suspendedAt: new Date().toISOString(),
-        suspendReason: reason.trim(),
-        activeSessions: 0,
-      });
+      patch(id, { status: "SUSPENDED", suspendedAt: new Date().toISOString(), suspendReason: reason.trim(), activeSessions: 0 });
       set({ saving: false });
       return { success: true, message: `${user.name} suspended` };
     },
 
     reactivateUser: async (id) => {
       const user = find(id);
-      if (!user || user.status !== "SUSPENDED")
-        return { success: false, message: "Only suspended users can be reactivated" };
+      if (!user || user.status !== "SUSPENDED") return { success: false, message: "Only suspended users can be reactivated" };
       set({ saving: true });
       // TODO(api): await usersApi.reactivateUser(id);
       patch(id, { status: "ACTIVE", suspendedAt: null, suspendReason: null });
@@ -128,28 +109,20 @@ export const useUsersStore = create<UsersStore>((set, get) => {
 
     approveDeletion: async (id) => {
       const user = find(id);
-      if (!user || !hasDeletionRequest(user))
-        return { success: false, message: "There is no pending deletion request" };
+      if (!user || user.status !== "PENDING_DELETION") return { success: false, message: "There is no pending deletion request" };
       set({ saving: true });
       // TODO(api): await usersApi.approveDeletion(id);
-      // Personal data is removed server-side; order history is kept for finance records.
-      patch(id, {
-        status: "DELETED",
-        activeSessions: 0,
-        addresses: [],
-        lastActiveAt: null,
-      });
+      patch(id, { status: "DELETED", activeSessions: 0, addresses: [], lastActiveAt: null });
       set({ saving: false });
       return { success: true, message: `${user.name}'s account deleted` };
     },
 
     declineDeletion: async (id) => {
       const user = find(id);
-      if (!user || !hasDeletionRequest(user))
-        return { success: false, message: "There is no pending deletion request" };
+      if (!user || user.status !== "PENDING_DELETION") return { success: false, message: "There is no pending deletion request" };
       set({ saving: true });
       // TODO(api): await usersApi.declineDeletion(id);
-      patch(id, { deletionRequestedAt: null });
+      patch(id, { status: "ACTIVE", deletionRequestedAt: null });
       set({ saving: false });
       return { success: true, message: "Deletion request declined" };
     },

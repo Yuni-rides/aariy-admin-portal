@@ -9,12 +9,14 @@ export const userTypeLabelMap: Record<UserType, string> = {
 export const userStatusLabelMap: Record<UserStatus, string> = {
   ACTIVE: "Active",
   SUSPENDED: "Suspended",
+  PENDING_DELETION: "Deletion requested",
   DELETED: "Deleted",
 };
 
 export const userStatusToneMap: Record<UserStatus, StatusTone> = {
   ACTIVE: "success",
   SUSPENDED: "danger",
+  PENDING_DELETION: "warning",
   DELETED: "neutral",
 };
 
@@ -32,9 +34,10 @@ export const USER_TYPE_OPTIONS = [
   { value: "SELLER", label: "Seller accounts" },
 ];
 
-export const hasDeletionRequest = (u: PlatformUser) =>
-  u.status === "ACTIVE" && !!u.deletionRequestedAt;
+/** The API reports a pending request as its own status. */
+export const hasDeletionRequest = (u: PlatformUser) => u.status === "PENDING_DELETION";
 
+/** Filtering now happens on the server; kept for local checks only. */
 export function matchesView(u: PlatformUser, view: UserView = "ALL") {
   switch (view) {
     case "ALL":
@@ -46,29 +49,18 @@ export function matchesView(u: PlatformUser, view: UserView = "ALL") {
   }
 }
 
-/** Status badge for a row, showing a pending deletion request over "Active". */
 export function getUserBadge(u: PlatformUser): { label: string; tone: StatusTone } {
-  if (hasDeletionRequest(u)) return { label: "Deletion requested", tone: "warning" };
   return { label: userStatusLabelMap[u.status], tone: userStatusToneMap[u.status] };
 }
 
 export const formatDate = (iso?: string | null) =>
   iso
-    ? new Date(iso).toLocaleDateString("en-PK", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
+    ? new Date(iso).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 
 export const formatDateTime = (iso?: string | null) =>
   iso
-    ? new Date(iso).toLocaleString("en-PK", {
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-      })
+    ? new Date(iso).toLocaleString("en-PK", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : "—";
 
 export const formatAddress = (a: { line1: string; city: string; province: string; postalCode?: string }) =>

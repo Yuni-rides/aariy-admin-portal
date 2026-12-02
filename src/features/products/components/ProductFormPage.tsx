@@ -413,6 +413,17 @@ const sellers = useMemo(() => {
     const num = (v: string) => (v.trim() === "" ? null : Number(v));
     // const customs = form.customs;
     // const hasCustoms = customs.hsCode || customs.fibreContent || customs.declaredValue;
+
+    const mappedVariants = form.variants.map((v) => ({
+  size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
+  color: v.colour.trim(),
+  options: variantFields.length ? v.options : undefined,
+  sku: v.sku.trim(),
+  barcode: v.barcode.trim() || undefined,
+  priceMinor: toNumber(v.price) || 0,
+  compareAtMinor: num(v.compareAtPrice),
+  stockOnHand: toNumber(v.stock) || 0,
+}));
     const dto: SaveProductDto = {
       // sellerId: form.sellerId,
       brandId: brand?.id ?? null,
@@ -426,17 +437,7 @@ const sellers = useMemo(() => {
       attributes: Object.fromEntries(
         Object.entries(form.attributes).filter(([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code)),
       ),
-      variants: form.variants.map((v) => ({
-        // id: v.id ?? null,
-        size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
-        color: v.colour.trim(),
-        options: variantFields.length ? v.options : undefined,
-        sku: v.sku.trim(),
-        barcode: v.barcode.trim() || undefined,
-        priceMinor: toNumber(v.price) || 0,
-        compareAtMinor: num(v.compareAtPrice),
-        stockOnHand: toNumber(v.stock) || 0,
-      })),
+      variants: mappedVariants,
       // images: form.images.map((i) => i.url),
       imageKeys: form.images.map((i) => i.key ?? ""),
       

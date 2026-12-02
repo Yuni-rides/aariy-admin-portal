@@ -1,9 +1,9 @@
-/** Staff accounts live in the Staff module, so Users covers buyers and seller accounts. */
 export type UserType = "BUYER" | "SELLER";
 
-export type UserStatus = "ACTIVE" | "SUSPENDED" | "DELETED";
+export type UserStatus = "ACTIVE" | "SUSPENDED" | "PENDING_DELETION" | "DELETED";
 
-/** List views; "deletion requested" is an active account with a pending request. */
+
+/** List tabs. DELETION_REQUESTED maps to the API status PENDING_DELETION. */
 export type UserView = "ALL" | "ACTIVE" | "SUSPENDED" | "DELETION_REQUESTED" | "DELETED";
 
 export type UserAddress = {
@@ -15,14 +15,11 @@ export type UserAddress = {
   phone: string;
   isDefault: boolean;
 };
-
 export type PlatformUser = {
   id: string;
   name: string;
-  /** Login identity; sign-in is by email OTP, so there is no password to reset. */
-  email: string;
-  /** Used for the CSR order-confirmation call, not for login. */
-  mobile: string;
+  email: string;           // server-masked
+  mobile: string | null;   // server-masked, null ho sakta hai
   type: UserType;
   status: UserStatus;
   market: string;
@@ -33,9 +30,9 @@ export type PlatformUser = {
   lastActiveAt?: string | null;
   activeSessions: number;
   addresses: UserAddress[];
-  /** For seller accounts: the seller they belong to. */
   sellerId?: string;
   sellerName?: string;
+  sellerRole?: string;
   suspendedAt?: string | null;
   suspendReason?: string | null;
   deletionRequestedAt?: string | null;
@@ -47,11 +44,38 @@ export type UsersFilter = {
   type?: UserType;
 };
 
-export type UsersResponse = {
+// ── API shapes ──────────────────────────────────────────
+export type ApiUser = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string;
+  type: UserType;
+  seller: { name: string; role: string } | null;
+  orders: number;
+  status: UserStatus;
+  staffRole: string | null;
+  lastSignInAt: string | null;
+  createdAt: string;
+};
+
+export type UserCounts = Record<UserStatus | "ALL", number>;
+
+export type UsersQuery = {
+  page: number;
+  limit: number;
+  search?: string;
+  type?: UserType;
+  status?: UserStatus;
+};
+
+export type UsersListResponse = {
   status: boolean;
+  code: string;
   message: string;
-  data?: {
-    rows: PlatformUser[];
-    meta: { total: number; page: number; limit: number };
+  data: {
+    data: ApiUser[];
+    meta: { page: number; limit: number; total: number };
+    counts: UserCounts;
   };
 };

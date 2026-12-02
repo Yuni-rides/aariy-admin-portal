@@ -187,3 +187,140 @@
 //   ...p,
 //   slug: p.slug ?? productSlug(p.sellerName, p.name),
 // }));
+
+
+
+import { Product } from "./products.types";
+
+export const MOCK_PRODUCTS: Product[] = [
+  {
+    id: "prod_01J8X9K2M4N6P8Q0R2S4T6V8",
+    name: "Embroidered Velvet Bridal Lehenga",
+    brand: "Zari & Co.",
+    sellerId: "seller_101",
+    sellerName: "Zari & Co. Atelier",
+    material: "100% Pure Silk Velvet with Zardozi Work",
+    care: "Dry clean only",
+    metaTitle: "Embroidered Velvet Bridal Lehenga | Zari & Co.",
+    metaDescription:
+      "Hand-embroidered silk velvet bridal lehenga with matching blouse and net dupatta.",
+    attributes: {
+      occasion: "Bridal",
+      fabricWeight: "Heavy",
+      dupattaIncluded: true,
+      embroideryType: "Hand Zardozi",
+    },
+    category: {
+      id: "cat_bridal_lehenga",
+      name: "Bridal Lehengas",
+      path: "Bridal / Lehengas / Bridal Lehengas",
+    },
+    dispatchMinDays: 7,
+    dispatchMaxDays: 14,
+    currency: "PKR",
+    createdByStaffId: null,
+    sizeChart: {
+        id: "sc_bridal_01",
+        name: "Bridal Couture Standard Chart",
+        unit: "in",
+        columns: [],
+        rows: []
+    },
+    variants: [
+      {
+          id: "var_01",
+          sku: "ZC-BL-CR-S",
+          priceMinor: 145000,
+          compareAtMinor: 165000,
+          stockOnHand: 4,
+          options: {
+              color: "Crimson",
+              size: "S",
+          },
+          size: "",
+          color: ""
+      },
+ 
+    ],
+    stock: 10,
+    addedBy: "SELLER",
+    status: "APPROVED",
+    submittedAt: "2026-11-20T10:15:00.000Z",
+    updatedAt: "2026-11-22T14:30:00.000Z",
+    createdAt: "2026-11-20T10:00:00.000Z",
+    description:
+      "Rich crimson bridal lehenga crafted with intricate antique gold hand embroidery and a scalloped organza dupatta.",
+    images: [
+      "https://cdn.example.com/products/bridal-lehenga-1.jpg",
+      "https://cdn.example.com/products/bridal-lehenga-2.jpg",
+      "https://cdn.example.com/products/bridal-lehenga-3.jpg",
+    ],
+    rejectionReason: null,
+    slug: "embroidered-velvet-bridal-lehenga",
+    publish: true,
+  },
+  
+  {
+    id: "prod_01J8X9K2M4N6P8Q0R2S4T6X9",
+    name: "Block-Heel Embroidered Khussa",
+    brand: "Crafted Steps",
+    sellerId: "seller_101",
+    sellerName: "Zari & Co. Atelier",
+    material: "Genuine Leather Upper & Cushioned Sole",
+    care: "Wipe with a soft dry cloth; avoid water exposure",
+    metaTitle: "Block-Heel Embroidered Khussa | Crafted Steps",
+    metaDescription:
+      "Handcrafted leather khussa with subtle threadwork and cushioned footbed.",
+    attributes: {
+      heelHeight: "1.5 inch block",
+      closureType: "Slip-on",
+    },
+    category: {
+      id: "cat_khussa",
+      name: "Khussas",
+      path: "Women / Footwear / Khussas",
+    },
+    dispatchMinDays: 2,
+    dispatchMaxDays: 5,
+    currency: "PKR",
+    createdByStaffId: null,
+    sizeChart: {
+        id: "sc_shoes_01",
+        name: "Women Footwear EU/PK",
+        unit: "eu",
+        columns: [],
+        rows: []
+    },
+    variants: [
+      {
+          id: "var_04",
+          sku: "CS-KH-BG-38",
+          priceMinor: 5800,
+          compareAtMinor: null,
+          stockOnHand: 8,
+          options: {
+              color: "Beige",
+              size: "38",
+          },
+          size: "",
+          color: ""
+      },
+    ],
+    stock: 8,
+    addedBy: "SELLER",
+    status: "REJECTED",
+    submittedAt: "2026-11-28T16:10:00.000Z",
+    updatedAt: "2026-11-29T11:20:00.000Z",
+    createdAt: "2026-11-28T16:00:00.000Z",
+    description:
+      "Traditional handcrafted footwear designed for weddings and festive wear.",
+    images: [
+      "https://cdn.example.com/products/khussa-1.jpg",
+      "https://cdn.example.com/products/khussa-2.jpg",
+    ],
+    rejectionReason:
+      "At least 3 product photos are required before approval.",
+    slug: "block-heel-embroidered-khussa",
+    publish: false,
+  },
+];

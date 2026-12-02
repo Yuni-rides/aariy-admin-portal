@@ -1,20 +1,15 @@
 
 
 export type ProductVariant = {
-  id?: string;
-  /** Value of the first variant field (usually size); kept for lists and search. */
-  size: string;
+  id?:string | null
+size: string;
   color: string;
+  options?: Record<string, string>;
   sku: string;
   barcode?: string;
-  /** In rupees. TODO(api): sent as priceMinor = price × 100. */
   priceMinor: number;
-  /** "Original" price shown struck through; must be above price. TODO(api): compareAtMinor. */
   compareAtMinor?: number | null;
-  /** TODO(api): stockOnHand. */
   stockOnHand: number;
-  /** Values of the category's variant fields, by field code (e.g. { size: "M" }). */
-  options?: Record<string, string>;
 };
 
 /** Value of one category field (Product details). */
@@ -66,7 +61,7 @@ export type SaveProductDto = SaveSeo & {
   dispatchMinDays?: number | 0;
   dispatchMaxDays?: number | 0;
   attributes?: Record<string, AttributeValue>;
-  // variants: ProductVariant[];
+  variants: ProductVariant[];
   // images: string[];
   imageKeys?: string[];
   sizeChartId?: string | null;
@@ -187,3 +182,20 @@ export type getOneProductResponse = {
 
 
 export type UpdateProductDto = Partial<SaveProductDto>;
+
+
+
+export type RejectProductPayload = {
+  reason: string;
+};
+
+export type RejectProductResponse = {
+  status: boolean;
+  code?: string;
+  message: string;
+  data?: {
+    id: string;
+    status: ProductStatus;
+    rejectionReason?: string | null;
+  };
+};
