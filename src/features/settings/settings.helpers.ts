@@ -232,7 +232,7 @@ export function getSlideProducts<
       .slice(0, MAX_BANNER_PRODUCTS);
   }
   return [...approved]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => b.createdAt!.localeCompare(a.createdAt!))
     .slice(0, MAX_BANNER_PRODUCTS);
 }
 

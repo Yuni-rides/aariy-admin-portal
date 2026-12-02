@@ -544,6 +544,7 @@ const toEditableField = (field?: CategoryField): EditableField => {
     isRequired: field?.isRequired ?? false,
     isVariant: field?.isVariant ?? false,
     isFilterable: field?.isFilterable ?? false,
+    requiresSizeChart:field?.requiresSizeChart ?? false
   };
 };
 
@@ -554,9 +555,10 @@ const emptyForm = (parentId: string | null): CreateCategoryDto => ({
   imageKey: null,
   showInMenu: true,
   isActive: true,
-  isCurated: false,
+  // isCurated: false,
   sortOrder: 1,
   fields: [],
+  requiresSizeChart:false
 });
 
 const needsOptions = (type: CategoryFieldType) =>
@@ -619,8 +621,10 @@ export function CategoryEditor({
       imageKey: category.imageKey ?? null,
       showInMenu: category.showInMenu,
       isActive: category.isActive,
-      isCurated: category.isCurated,
+      // isCurated: category.isCurated,
+
       sortOrder: category.sortOrder,
+      requiresSizeChart:category.requiresSizeChart ??false,
     });
     setFields((category.fields ?? []).map(toEditableField));
     setSortTouched(false);
@@ -776,7 +780,8 @@ export function CategoryEditor({
         sortOrder: form.sortOrder,
         showInMenu: form.showInMenu,
         isActive: form.isActive,
-        isCurated: form.isCurated,
+        // isCurated: form.isCurated,
+        requiresSizeChart:form.requiresSizeChart ??false,
         ...(selectedFile ? { file: selectedFile } : {}),
         ...(form.imageKey === null && !selectedFile ? { imageKey: null } : {}),
         ...(payloadFields ? { fields: payloadFields } : { fields: [] }),
@@ -977,7 +982,7 @@ export function CategoryEditor({
             [
               ["showInMenu", "Show in menu"],
               ["isActive", "Active"],
-              ["isCurated", "Curated (indexed by search engines)"],
+              ["requiresSizeChart", "Require Size Chart"],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex cursor-pointer items-center gap-2">

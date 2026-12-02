@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { CreateSizeChartDto, SizeChart } from "./sizeCharts.types";
 import { SIZE_CHARTS_MOCK } from "./sizeCharts.mock";
+import { sizeChartsApi } from "./sizechat.api";
 
 type Result = { success: boolean; message: string };
 
@@ -42,20 +43,50 @@ export const useSizeChartsStore = create<SizeChartsStore>((set, get) => {
       set({ charts: source(), loading: false });
     },
 
-    createChart: async (dto) => {
-      const clean: CreateSizeChartDto = {
-        ...dto,
-        name: dto.name.trim(),
-        columns: dto.columns.map((c) => c.trim()),
-        rows: dto.rows.map((r) => r.map((v) => v.trim())),
+createChart: async (dto) => {
+  const clean: CreateSizeChartDto = {
+    ...dto,
+    name: dto.name.trim(),
+    columns: dto.columns.map((c) => c.trim()),
+    rows: dto.rows.map((r) => r.map((v) => v.trim())),
+  };
+
+  const error = validateSizeChart(clean, source());
+  if (error) return { success: false, message: error };
+
+  set({ saving: true });
+  try {
+    const res = await sizeChartsApi.create(clean);
+
+    if (!res?.status || !res?.data) {
+      set({ saving: false });
+      return {
+        success: false,
+        message: res?.message || "Failed to save size chart",
       };
-      const error = validateSizeChart(clean, source());
-      if (error) return { success: false, message: error };
-      set({ saving: true });
-      // TODO(api): const res = await sizeChartsApi.create(clean); — POST /admin/size-charts, returns the chart id.
-      const chart: SizeChart = { ...clean, id: `sc-${Date.now()}` };
-      set({ charts: [...source(), chart], saving: false });
-      return { success: true, message: "Size chart saved", chart };
-    },
+    }
+
+    const createdChart: SizeChart = {
+      ...clean,
+      ...res.data,
+    };
+
+    set({
+      charts: [...source(), createdChart],
+      saving: false,
+    });
+
+    return {
+      success: true,
+      message: res.message || "Size chart saved",
+      chart: createdChart,
+    };
+  } catch (e: any) {
+    set({ saving: false });
+    const message =
+      e?.response?.data?.message ?? e?.message ?? "Failed to save size chart";
+    return { success: false, message };
+  }
+},
   };
 });

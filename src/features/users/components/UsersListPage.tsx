@@ -1,5 +1,4 @@
 "use client";
-import { maskEmail, maskPhone } from "@/lib/mask";
 
 import { useEffect, useState } from "react";
 import { Download, Search } from "lucide-react";
@@ -28,7 +27,6 @@ import {
   USER_VIEWS,
   formatDate,
   getUserBadge,
-  hasDeletionRequest,
   userTypeLabelMap,
 } from "../users.helpers";
 import { UserDetailPanel } from "./UserDetailPanel";
@@ -41,10 +39,11 @@ type Result = { success: boolean; message: string };
 export default function UsersListPage() {
   const {
     users,
-    allUsers,
     total,
     limit,
+    counts,
     loading,
+    error,
     saving,
     fetchUsers,
     suspendUser,
@@ -67,12 +66,7 @@ export default function UsersListPage() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      fetchUsers(
-        page,
-        PAGE_SIZE,
-        { view, type: type === ALL ? undefined : type },
-        search,
-      );
+      fetchUsers(page, PAGE_SIZE, { view, type: type === ALL ? undefined : type }, search);
     }, 250);
     return () => clearTimeout(t);
   }, [page, view, type, search, fetchUsers]);
@@ -84,8 +78,9 @@ export default function UsersListPage() {
     }
   }, [users, selectedId]);
 
-  const selected = allUsers.find((u) => u.id === selectedId);
-  const deletionCount = allUsers.filter(hasDeletionRequest).length;
+  const selected = users.find((u) => u.id === selectedId);
+  // From the server, so it counts every page, not just this one.
+  const deletionCount = counts.PENDING_DELETION;
 
   const notify = (res: Result) => {
     toast(
@@ -96,14 +91,15 @@ export default function UsersListPage() {
     return res;
   };
 
+  // Exports the rows on screen (current page). Email and mobile arrive masked from the API.
   const handleExport = () => {
     downloadCsv(
       "aariy-users.csv",
       ["Name", "Email", "Mobile", "Type", "Orders", "Status", "Joined"],
       users.map((u) => [
         u.name,
-        maskEmail(u.email),
-        u.mobile,
+        u.email,
+        u.mobile ?? "",
         userTypeLabelMap[u.type],
         u.ordersCount,
         getUserBadge(u).label,
@@ -196,6 +192,10 @@ export default function UsersListPage() {
                 <TableRow>
                   <TableCell colSpan={6} className="py-6 text-center">Loading...</TableCell>
                 </TableRow>
+              ) : error ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-6 text-center text-destructive">{error}</TableCell>
+                </TableRow>
               ) : users.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-6 text-center">No users found</TableCell>
@@ -219,9 +219,9 @@ export default function UsersListPage() {
                     >
                       <TableCell>
                         <p className="font-medium">{u.name}</p>
-                        <p className="max-w-[220px] truncate text-xs text-muted-foreground">{maskEmail(u.email)}</p>
+                        <p className="max-w-[220px] truncate text-xs text-muted-foreground">{u.email}</p>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">{maskPhone(u.mobile)}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{u.mobile ?? "—"}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         {u.type === "SELLER" ? (
                           <StatusBadge tone="info">{u.sellerName ?? "Seller"}</StatusBadge>

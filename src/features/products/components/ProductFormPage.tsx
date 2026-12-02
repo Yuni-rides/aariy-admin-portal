@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Trash2, X } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ReasonDialog } from "@/components/ui/ReasonDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
@@ -16,13 +16,13 @@ import type { Seller } from "@/features/sellers/sellers.types";
 import { SELLERS_MOCK } from "@/features/dashboard/dashboard.mock";
 import { useCategoriesStore } from "@/features/categories/categories.store";
 import { categoryApi } from "@/features/categories/categories.api";
-import type { CategoryField } from "@/features/categories/categories.types";
+import type { CategoryField, CategoryNode } from "@/features/categories/categories.types";
 import { findCategoryRecursive } from "@/features/categories/categories.helpers";
 import { CategoryPicker } from "@/features/categories/components/CategoryPicker";
 import { useSizeChartsStore } from "@/features/sizeCharts/sizeCharts.store";
 import { SizeChartDialog } from "@/features/sizeCharts/components/SizeChartDialog";
 import { useProductsStore } from "../products.store";
-import type { AttributeValue, SaveProductDto } from "../products.types";
+import type { AttributeValue, ProductSizeChart, SaveProductDto, UpdateProductDto } from "../products.types";
 import {
   productStatusLabelMap,
   productStatusToneMap,
@@ -41,6 +41,7 @@ import { SeoPreview } from "./SeoPreview";
 import { ProductAttributesCard } from "./ProductAttributesCard";
 import { FormImage, ProductPhotosCard } from "./ProductPhotosCard";
 import { FieldError, FieldHint, FieldLabel, FormCard, cellSelectClass, ds, selectClass } from "./ProductFormParts";
+import { ProductCategoryField } from "./categoryPick";
 
 type ProductFormPageProps = {
   /** Present when editing or viewing an existing product. */
@@ -64,6 +65,7 @@ type FormVariant = {
 
 type FormState = {
   sellerId: string;
+  
   name: string;
   categoryId: string;
   description: string;
@@ -75,13 +77,17 @@ type FormState = {
   variants: FormVariant[];
   images: FormImage[];
   sizeChartId: string;
-  customs: { hsCode: string; fibreContent: string; countryOfOrigin: string; declaredValue: string };
+  // customs: { hsCode: string; fibreContent: string; countryOfOrigin: string; declaredValue: string };
   metaTitle: string;
   metaDescription: string;
+  productSizeChart:ProductSizeChart;
+  publish:boolean
+
+  
 };
 
 const emptyVariant = (): FormVariant => ({
-  id: newVariantId(),
+  id: "",
   options: {},
   size: "",
   colour: "",
@@ -105,9 +111,20 @@ const EMPTY: FormState = {
   variants: [emptyVariant()],
   images: [],
   sizeChartId: "",
-  customs: { hsCode: "", fibreContent: "", countryOfOrigin: "PK", declaredValue: "" },
+  // customs: { hsCode: "", fibreContent: "", countryOfOrigin: "PK", declaredValue: "" },
   metaTitle: "",
   metaDescription: "",
+  publish:false,
+  productSizeChart: {
+    id: "",
+    brandId: undefined,
+    name: "",
+    unit: "",
+    columns: [],
+    rows: [],
+    createdAt: undefined,
+    updatedAt: undefined
+  }
 };
 
 const toNumber = (v: string) => (v.trim() === "" ? NaN : Number(v));
@@ -139,57 +156,95 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
     fetchSellers({ status: "APPROVED", page: 1, limit: 100 });
     fetchCategories();
     fetchCharts();
-    if (productId) getProductById(productId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId]);
+
+  }, []);
+
+
+  useEffect(() => {
+  if (productId) {
+    getProductById(productId);
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [productId]);
 
   // Load the product being edited into the form.
   useEffect(() => {
+
+// console.log(product?.material);
+
+
+
     if (!isEdit || !product || product.id !== productId) return;
     setForm({
       sellerId: product.sellerId,
       name: product.name,
-      categoryId: product.categoryId,
-      description: product.description,
+      categoryId: product.category.id ?? null,
+      description:product.description ??"", 
       material: product.material ?? "",
       care: product.care ?? "",
       dispatchMin: product.dispatchMinDays?.toString() ?? "",
       dispatchMax: product.dispatchMaxDays?.toString() ?? "",
       attributes: product.attributes ?? {},
       variants: product.variants.map((v) => ({
-        id: v.id,
+        id: v.id ??"",
         options: v.options ?? {},
         size: v.size,
-        colour: v.colour,
+        colour: v.color,
         sku: v.sku,
         barcode: v.barcode ?? "",
-        price: v.price ? String(v.price) : "",
-        compareAtPrice: v.compareAtPrice ? String(v.compareAtPrice) : "",
-        stock: String(v.stock ?? ""),
+        price: v.priceMinor ? String(v.priceMinor) : "",
+        compareAtPrice: v.compareAtMinor ? String(v.compareAtMinor) : "",
+        stock: String(v.stockOnHand ?? ""),
+
+        
+
+
       })),
-      images: product.images.filter(Boolean).map((url, i) => ({ url, key: product.imageKeys?.[i] })),
-      sizeChartId: product.sizeChartId ?? "",
-      customs: {
-        hsCode: product.customs?.hsCode ?? "",
-        fibreContent: product.customs?.fibreContent ?? "",
-        countryOfOrigin: product.customs?.countryOfOrigin ?? "PK",
-        declaredValue: product.customs?.declaredValue ? String(product.customs.declaredValue) : "",
-      },
+images: Array.isArray(product.images)
+  ? [...product.images]
+      .sort((a: any, b: any) => (a?.position ?? 0) - (b?.position ?? 0))
+      .map((item: any, i: number) => {
+        if (typeof item === "string") {
+          return {
+            url: item,
+            key: Array.isArray(product.images)
+              ? product.images[i]
+              : undefined,
+          };
+        }
+        return {
+          url: typeof item?.url === "string" ? item.url : (item?.key ?? ""),
+          key: typeof item?.key === "string" ? item.key : undefined,
+        };
+      })
+      .filter((img) => Boolean(img.url))
+  : [],      productSizeChart: product.sizeChart ,
+      sizeChartId: product.sizeChart.id  ?? null,
+      publish:product.publish,
+
+      // customs: {
+      //   hsCode: product.customs?.hsCode ?? "",
+      //   fibreContent: product.customs?.fibreContent ?? "",
+      //   countryOfOrigin: product.customs?.countryOfOrigin ?? "PK",
+      //   declaredValue: product.customs?.declaredValue ? String(product.customs.declaredValue) : "",
+      // },
       metaTitle: product.metaTitle ?? "",
+      
       metaDescription: product.metaDescription ?? "",
+      
     });
     setDirty(false);
   }, [isEdit, product, productId]);
 
   // Approved sellers only (plus the product's own seller when editing).
-  const sellers = useMemo(() => {
-    const list = (storeSellers.length ? storeSellers : SELLERS_MOCK).filter((s) => s.status === "APPROVED");
-    return list;
-  }, [storeSellers]);
+const sellers = useMemo(() => {
+  const sourceList = storeSellers?.length ? storeSellers : storeSellers;
+  return (sourceList ?? []).filter((s) => s.status === "APPROVED");
+}, [storeSellers, storeSellers]);
   const seller = sellers.find((s) => s.id === form.sellerId);
   const sellerName = seller?.name ?? (product?.sellerId === form.sellerId ? product?.sellerName : "") ?? "";
   const brand = brandOf(seller);
-  const brandName = brand?.name ?? product?.brandName ?? sellerName;
+  const brandName = brand?.name ?? product?.name ?? sellerName;
   /** Size charts belong to the brand; sellers without a brand record use the seller id. */
   const brandKey = brand?.id ?? form.sellerId;
   const brandCharts = charts.filter((c) => c.brandId === brandKey || c.id === form.sizeChartId);
@@ -315,7 +370,7 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
     else if (form.variants.some((v) => v.stock !== "" && !(Number.isInteger(toNumber(v.stock)) && toNumber(v.stock) >= 0)))
       e.variants = "Stock must be a whole number, 0 or more";
 
-    if (form.customs.hsCode && !/^\d{6,10}$/.test(form.customs.hsCode.trim())) e.hsCode = "HS code is 6 to 10 digits";
+    // if (form.customs.hsCode && !/^\d{6,10}$/.test(form.customs.hsCode.trim())) e.hsCode = "HS code is 6 to 10 digits";
     if (form.metaTitle.trim().length > META_TITLE_MAX) e.metaTitle = `Keep it to ${META_TITLE_MAX} characters`;
     if (form.metaDescription.trim().length > META_DESCRIPTION_MAX)
       e.metaDescription = `Keep it to ${META_DESCRIPTION_MAX} characters`;
@@ -340,6 +395,13 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
   };
 
   const save = async (publish: boolean) => {
+            console.log(form.categoryId)
+            console.log(form.description)
+
+    console.log(form.material.trim() )
+        console.log(form.care.trim() )
+        console.log(form.dispatchMax)
+
     if (!validate(publish)) {
       toast({
         variant: "destructive",
@@ -349,48 +411,94 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
       return;
     }
     const num = (v: string) => (v.trim() === "" ? null : Number(v));
-    const customs = form.customs;
-    const hasCustoms = customs.hsCode || customs.fibreContent || customs.declaredValue;
+    // const customs = form.customs;
+    // const hasCustoms = customs.hsCode || customs.fibreContent || customs.declaredValue;
+
+    const mappedVariants = form.variants.map((v) => ({
+  size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
+  color: v.colour.trim(),
+  options: variantFields.length ? v.options : undefined,
+  sku: v.sku.trim(),
+  barcode: v.barcode.trim() || undefined,
+  priceMinor: toNumber(v.price) || 0,
+  compareAtMinor: num(v.compareAtPrice),
+  stockOnHand: toNumber(v.stock) || 0,
+}));
     const dto: SaveProductDto = {
-      sellerId: form.sellerId,
+      // sellerId: form.sellerId,
       brandId: brand?.id ?? null,
       name: form.name.trim(),
       categoryId: form.categoryId,
       description: form.description.trim(),
       material: form.material.trim() || undefined,
       care: form.care.trim() || undefined,
-      dispatchMinDays: num(form.dispatchMin),
-      dispatchMaxDays: num(form.dispatchMax),
+      dispatchMinDays: num(form.dispatchMin) ?? 0 ,
+      dispatchMaxDays: num(form.dispatchMax) ?? 0,
+      attributes: Object.fromEntries(
+        Object.entries(form.attributes).filter(([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code)),
+      ),
+      variants: mappedVariants,
+      // images: form.images.map((i) => i.url),
+      imageKeys: form.images.map((i) => i.key ?? ""),
+      
+      sizeChartId: form.sizeChartId || null,
+      // customs: hasCustoms
+      //   ? {
+      //       hsCode: customs.hsCode.trim() || undefined,
+      //       fibreContent: customs.fibreContent.trim() || undefined,
+      //       countryOfOrigin: customs.countryOfOrigin.trim().toUpperCase() || undefined,
+      //       declaredValue: num(customs.declaredValue),
+      //     }
+      //   : null,
+      metaTitle: form.metaTitle.trim() || undefined,
+      metaDescription: form.metaDescription.trim() || undefined,
+      publish: publish ,
+    };
+
+
+
+
+      const updateProductdto: UpdateProductDto = {
+      // sellerId: form.sellerId,
+      brandId: brand?.id ?? null,
+      name: form.name.trim(),
+      categoryId: form.categoryId,
+      description: form.description.trim(),
+      material: form.material.trim() || undefined,
+      care: form.care.trim() || undefined,
+      dispatchMinDays: num(form.dispatchMin) ?? 0 ,
+      dispatchMaxDays: num(form.dispatchMax) ?? 0,
       attributes: Object.fromEntries(
         Object.entries(form.attributes).filter(([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code)),
       ),
       variants: form.variants.map((v) => ({
-        id: v.id,
+        // id: v.id ?? null,
         size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
-        colour: v.colour.trim(),
+        color: v.colour.trim(),
         options: variantFields.length ? v.options : undefined,
         sku: v.sku.trim(),
         barcode: v.barcode.trim() || undefined,
-        price: toNumber(v.price) || 0,
-        compareAtPrice: num(v.compareAtPrice),
-        stock: toNumber(v.stock) || 0,
+        priceMinor: toNumber(v.price) || 0,
+        compareAtMinor: num(v.compareAtPrice),
+        stockOnHand: toNumber(v.stock) || 0,
       })),
-      images: form.images.map((i) => i.url),
+      // images: form.images.map((i) => i.url),
       imageKeys: form.images.map((i) => i.key ?? ""),
+      
       sizeChartId: form.sizeChartId || null,
-      customs: hasCustoms
-        ? {
-            hsCode: customs.hsCode.trim() || undefined,
-            fibreContent: customs.fibreContent.trim() || undefined,
-            countryOfOrigin: customs.countryOfOrigin.trim().toUpperCase() || undefined,
-            declaredValue: num(customs.declaredValue),
-          }
-        : null,
+      // customs: hasCustoms
+      //   ? {
+      //       hsCode: customs.hsCode.trim() || undefined,
+      //       fibreContent: customs.fibreContent.trim() || undefined,
+      //       countryOfOrigin: customs.countryOfOrigin.trim().toUpperCase() || undefined,
+      //       declaredValue: num(customs.declaredValue),
+      //     }
+      //   : null,
       metaTitle: form.metaTitle.trim() || undefined,
       metaDescription: form.metaDescription.trim() || undefined,
-      status: publish ? "APPROVED" : "DRAFT",
+      publish: publish ,
     };
-    const meta = { sellerName, categoryName: category?.name ?? product?.categoryName ?? "" };
+    const meta = { sellerName, categoryName: category?.name ?? product?.category.name ?? "" };
     const res = isEdit ? await updateProduct(productId!, dto, meta) : await createProduct(dto, meta);
     toast(res.success ? { title: res.message } : { variant: "destructive", title: "Couldn't save", description: res.message });
     if (res.success) router.push("/products");
@@ -423,6 +531,9 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
     if (res.success) router.push("/products");
     return res.success;
   };
+
+
+
 
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 text-[#1F1A17]">
@@ -550,23 +661,49 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
               <input id="p-name" className={ds.input} value={form.name} aria-invalid={!!errors.name} onChange={(e) => update("name", e.target.value)} />
               <FieldError>{errors.name}</FieldError>
             </div>
-            <div className="flex flex-col gap-1.5">
+            {/* <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-category" required>
                 Category (last level)
               </FieldLabel>
-              <CategoryPicker
-                id="p-category"
-                categories={categories}
-                value={form.categoryId}
-                onChange={(v) => {
-                  update("categoryId", v);
-                  // Fields belong to the category; start fresh.
-                  setForm((f) => ({ ...f, attributes: {}, variants: f.variants.map((x) => ({ ...x, options: {} })) }));
-                }}
-                error={errors.categoryId}
-              />
+       <CategoryPicker
+  id="p-category"
+  categories={categories}
+  value={form.categoryId}
+  onChange={(v) => {
+    update("categoryId", v);
+    setForm((f) => ({
+      ...f,
+      attributes: {},
+      variants: f.variants.map((x) => ({ ...x, options: {} })),
+    }));
+  }}
+  error={errors.categoryId}
+/>
               <FieldHint>Only categories without sub-categories can be picked. Picking one loads its fields below.</FieldHint>
-            </div>
+            </div> */}
+
+    <div className="flex flex-col gap-1.5">
+  <FieldLabel htmlFor="p-category" required>
+    Category (last level)
+  </FieldLabel>
+ <ProductCategoryField
+  categories={categories}
+  value={form.categoryId}
+  error={errors.categoryId}
+  onSelectCategory={(v) => {
+    update("categoryId", v);
+    // Fields belong to the category; start fresh.
+    setForm((f) => ({
+      ...f,
+      attributes: {},
+      variants: f.variants.map((x) => ({ ...x, options: {} })),
+    }));
+  }}
+/>
+  <FieldHint>
+    Only categories without sub-categories can be picked. Picking one loads its fields below.
+  </FieldHint>
+</div>
             <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-desc" required>
                 Description
@@ -835,7 +972,7 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
                 <span className="hidden group-open:inline">Hide</span>
               </span>
             </summary>
-            <div className="grid gap-4 pt-[18px] [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
+            {/* <div className="grid gap-4 pt-[18px] [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
               <div className="flex min-w-0 flex-col gap-1.5">
                 <FieldLabel htmlFor="p-hs">HS code</FieldLabel>
                 <input
@@ -868,7 +1005,7 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
                 <FieldLabel htmlFor="p-declared">Declared value (Rs)</FieldLabel>
                 <input id="p-declared" type="number" min={0} inputMode="numeric" className={ds.input} value={form.customs.declaredValue} onChange={(e) => update("customs", { ...form.customs, declaredValue: e.target.value })} />
               </div>
-            </div>
+           </div> */}
           </details>
 
           {/* SEO */}
@@ -878,7 +1015,7 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
             description="How the product looks on Google and when its link is shared. Leave empty to use the product name and description."
           >
             <SeoPreview
-              slug={slugPreview}
+              slug={slugPreview ??""}
               title={form.metaTitle.trim() || metaTitleFallback}
               description={form.metaDescription.trim() || metaDescFallback}
             />

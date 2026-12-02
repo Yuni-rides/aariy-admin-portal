@@ -16,10 +16,9 @@ import { useSellersStore } from "@/features/sellers/sellers.store";
 import { useCategoriesStore } from "@/features/categories/categories.store";
 import { getLeafCategories } from "@/features/categories/categories.helpers";
 import { useProductsStore } from "../products.store";
-import { ProductStatus } from "../products.types";
+import { Product, ProductStatus } from "../products.types";
 import {
   PRODUCT_TABS,
-  getProductPrice,
   productStatusLabelMap,
   productStatusToneMap,
 } from "../products.helpers";
@@ -32,32 +31,20 @@ const actionBtn =
   "inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border-0 bg-[#FBEDE6] px-4 text-sm font-semibold text-[#1F1A17] no-underline hover:bg-[#F6DDD0]";
 
 export default function ProductsListPage() {
-  const {
-    products,
-    allProducts,
-    total,
-    limit,
-    loading,
-    fetchProducts,
-  } = useProductsStore();
-  // const { allSellers, fetchSellers } = useSellersStore();
+  const { products, counts, total, limit, loading, fetchProducts } =
+    useProductsStore();
   const { categories, fetchCategories } = useCategoriesStore();
   const { sellers: storeSellers, fetchSellers } = useSellersStore();
+
   const [tab, setTab] = useState<ProductStatus | typeof ALL>("SUBMITTED");
   const [search, setSearch] = useState("");
   const [sellerId, setSellerId] = useState(ALL);
   const [categoryId, setCategoryId] = useState(ALL);
   const [page, setPage] = useState(1);
 
-  // Any filter change starts again from the first page.
   useEffect(() => {
     setPage(1);
   }, [tab, search, sellerId, categoryId]);
-
-  // useEffect(() => {
-  //   fetchSellers();
-  //   fetchCategories();
-  // }, [fetchSellers, fetchCategories]);
 
   const allSellers = useMemo(
     () => (storeSellers.length ? storeSellers : SELLERS_MOCK),
@@ -80,12 +67,12 @@ export default function ProductsListPage() {
     return () => clearTimeout(t);
   }, [page, tab, search, sellerId, categoryId, fetchProducts]);
 
-  const rejectedNotes = products.filter(
+  const rows = products as unknown as Product[];
+
+  const rejectedNotes = rows.filter(
     (p) => p.status === "REJECTED" && p.rejectionReason,
   );
-  const submittedCount = allProducts.filter(
-    (p) => p.status === "SUBMITTED",
-  ).length;
+  const submittedCount = counts?.SUBMITTED ?? 0;
 
   const sellerOptions = useMemo(
     () => [
@@ -94,6 +81,7 @@ export default function ProductsListPage() {
     ],
     [allSellers],
   );
+
   const categoryOptions = useMemo(
     () => [
       { value: ALL, label: "All" },
@@ -105,27 +93,28 @@ export default function ProductsListPage() {
     [categories],
   );
 
-
   const handleExport = () => {
     downloadCsv(
       "aariy-products.csv",
       [
         "Product",
-        "Seller",
+        "Brand / Seller",
         "Category",
-        "Price (PKR)",
+        "Variants",
+        "Stock",
         "Added by",
         "Status",
-        "SKUs",
       ],
-      products.map((p) => [
+      rows.map((p) => [
         p.name,
-        p.sellerName,
-        p.categoryName,
-        getProductPrice(p),
-        p.addedBy === "STAFF" ? "Aariy staff" : "Seller",
-        productStatusLabelMap[p.status],
-        p.variants.map((v) => v.sku).join(" "),
+        p.brand || p.sellerName || "",
+        p.category?.name ?? "",
+        typeof p.variants === "number" ? p.variants : 0,
+        typeof p.stock === "number" ? p.stock : 0,
+        p.addedBy === "STAFF"
+          ? "Aariy staff"
+          : p.brand || p.sellerName || "Vendor",
+        productStatusLabelMap[p.status] ?? p.status,
       ]),
     );
   };
@@ -139,7 +128,7 @@ export default function ProductsListPage() {
             variant="secondary"
             className="min-h-11 cursor-pointer rounded-[10px]"
             onClick={handleExport}
-            disabled={products.length === 0}
+            disabled={rows.length === 0}
           >
             <Download /> Export CSV
           </Button>
@@ -236,7 +225,7 @@ export default function ProductsListPage() {
               </tr>
             </thead>
             <tbody className="text-base text-[#1F1A17]">
-              {loading && products.length === 0 ? (
+              {loading && rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -245,7 +234,7 @@ export default function ProductsListPage() {
                     Loading...
                   </td>
                 </tr>
-              ) : products.length === 0 ? (
+              ) : rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -255,11 +244,17 @@ export default function ProductsListPage() {
                   </td>
                 </tr>
               ) : (
-                products.map((product) => {
-                  const stock = product.variants.reduce(
-                    (sum, v) => sum + (v.stock || 0),
-                    0,
-                  );
+                rows.map((product) => {
+                  const variantCount = Array.isArray(product.variants)
+                    ? product.variants.length
+                    : (product.variants ?? 0);
+                  const stockCount = Array.isArray(product.variants)
+                    ? product.variants.reduce(
+                        (sum, v) => sum + (v.stockOnHand || 0),
+                        0,
+                      )
+                    : (product.stock ?? 0);
+
                   return (
                     <tr
                       key={product.id}
@@ -268,21 +263,26 @@ export default function ProductsListPage() {
                       <td className="px-2.5 py-4 font-semibold">
                         {product.name}
                       </td>
-                      <td className="px-2.5 py-4">{product.categoryName}</td>
-                      <td className="px-2.5 py-4 tabular-nums">
-                        {product.variants.length}
+                      <td className="px-2.5 py-4">
+                        {product.category?.name ?? "—"}
                       </td>
-                      <td className="px-2.5 py-4 tabular-nums">{stock}</td>
+                      <td className="px-2.5 py-4 tabular-nums">
+                        {variantCount}
+                      </td>
+                      <td className="px-2.5 py-4 tabular-nums">
+                        {stockCount}
+                      </td>
                       <td className="px-2.5 py-4">
                         {product.addedBy === "STAFF"
                           ? "Aariy staff"
-                          : product.sellerName}
+                          : product.brand || product.sellerName || "Vendor"}
                       </td>
                       <td className="px-2.5 py-4">
                         <StatusBadge
                           tone={productStatusToneMap[product.status]}
                         >
-                          {productStatusLabelMap[product.status]}
+                          {productStatusLabelMap[product.status] ??
+                            product.status}
                         </StatusBadge>
                       </td>
                       <td className="px-2.5 py-4">
@@ -310,7 +310,7 @@ export default function ProductsListPage() {
         </div>
 
         {(rejectedNotes.length > 0 ||
-          products.some((p) => p.status === "APPROVED")) && (
+          rows.some((p) => p.status === "APPROVED")) && (
           <div className="mt-4 flex flex-col gap-1 text-sm text-[#6B5E57]">
             {rejectedNotes.map((p) => (
               <p key={p.id} className="m-0">
@@ -332,7 +332,6 @@ export default function ProductsListPage() {
           onPageChange={setPage}
         />
       </Card>
-
     </div>
   );
 }

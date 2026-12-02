@@ -7,6 +7,7 @@ export const productStatusLabelMap: Record<ProductStatus, string> = {
   SUBMITTED: "Submitted",
   APPROVED: "Approved",
   REJECTED: "Rejected",
+  ARCHIVED: "Archived",
 };
 
 export const productStatusToneMap: Record<ProductStatus, StatusTone> = {
@@ -14,6 +15,7 @@ export const productStatusToneMap: Record<ProductStatus, StatusTone> = {
   SUBMITTED: "warning",
   APPROVED: "success",
   REJECTED: "danger",
+  ARCHIVED: "success", // StatusTone ke mutabiq adjust kar sakte hain
 };
 
 export const PRODUCT_TABS: { value: ProductStatus | "ALL"; label: string }[] = [
@@ -24,16 +26,42 @@ export const PRODUCT_TABS: { value: ProductStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "All" },
 ];
 
-/** Lowest variant price, which is what the storefront shows as "from". */
-export const getProductPrice = (p: Pick<Product, "variants">) =>
-  p.variants.length ? Math.min(...p.variants.map((v) => v.price)) : 0;
+type ProductPriceInput = {
+  variants?: Product["variants"] | number;
+  price?: number | null;
+};
 
-export const getProductSummary = (p: Product) => {
+type ProductSummaryInput = {
+  variants?: Product["variants"] | number;
+  sizeChartId?: string | null;
+  images?: string[] | null;
+};
+/** Lowest variant price, which is what the storefront shows as "from". */
+export const getProductPrice = (p: ProductPriceInput): number => {
+  if (Array.isArray(p.variants)) {
+    const prices = p.variants
+      .map((v) => v.priceMinor)
+      .filter((price): price is number => typeof price === "number");
+    return prices.length ? Math.min(...prices) : 0;
+  }
+  return typeof p.price === "number" ? p.price : 0;
+};
+
+export const getProductSummary = (p: ProductSummaryInput): string => {
+  const variantCount = Array.isArray(p.variants)
+    ? p.variants.length
+    : typeof p.variants === "number"
+      ? p.variants
+      : 0;
+
+  const imageCount = Array.isArray(p.images) ? p.images.length : 0;
+
   const parts = [
-    `${p.variants.length} variant${p.variants.length === 1 ? "" : "s"}`,
+    `${variantCount} variant${variantCount === 1 ? "" : "s"}`,
     p.sizeChartId ? "size chart added" : "no size chart",
-    `${p.images.length} image${p.images.length === 1 ? "" : "s"}`,
+    `${imageCount} image${imageCount === 1 ? "" : "s"}`,
   ];
+
   return parts.join(" · ");
 };
 
@@ -63,15 +91,20 @@ export const PRODUCT_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const productSlug = (sellerName: string, name: string) =>
   slugify(`${sellerName} ${name}`).replace(/^-+|-+$/g, "");
 
-export const productUrl = (slug: string) => `${STOREFRONT_ORIGIN}/products/${slug}`;
+export const productUrl = (slug: string) =>
+  `${STOREFRONT_ORIGIN}/products/${slug}`;
 
 /** What the storefront uses when the meta title is left empty. */
 export const defaultMetaTitle = (name: string, sellerName: string) =>
-  name.trim() ? (sellerName ? `${name.trim()} by ${sellerName}` : name.trim()) : "";
+  name.trim()
+    ? sellerName
+      ? `${name.trim()} by ${sellerName}`
+      : name.trim()
+    : "";
 
 /** What the storefront uses when the meta description is left empty. */
 export const defaultMetaDescription = (description: string) =>
-  description.replace(/s+/g, " ").trim().slice(0, META_DESCRIPTION_MAX);
+  description.replace(/\s+/g, " ").trim().slice(0, META_DESCRIPTION_MAX);
 
 /** Cuts text the way a search result would, so the preview looks real. */
 export const truncateForPreview = (text: string, max: number) =>

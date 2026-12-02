@@ -5,10 +5,13 @@ import { ActiveInActiceCategoryResponse, CategoryField, CreateCategoryDto, Creat
 export const categoryApi = {
   getCategories: async (
 
-     page = 1,
-    limit = 10,
+       page?: number,
+    limit?: number,
 parentId?: string | null
   ): Promise<GetCategoriesResponse> => {
+
+
+    
       const params = new URLSearchParams();
 
     params.append("page", String(page));
@@ -27,9 +30,11 @@ const res = await http.get<GetCategoriesResponse>(`/admin/categories/tree?${para
 
 
   createCategory: async (payload: CreateCategoryDto): Promise<CreateParentCategoryResponse> => {
+        console.log( "[create category Payload",payload)
+
     const res = await http.post<CreateParentCategoryResponse>("admin/categories", payload);
 
-    console.log( "[create category Payload",res.data)
+    console.log( "[create category response",res.data)
     return res.data;
   },
 
