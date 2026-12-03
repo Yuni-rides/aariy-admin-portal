@@ -1,5 +1,5 @@
 import { http } from "@/shared/api/http";
-import { ApiUser, PlatformUser, UserStatus, UserView, UsersListResponse, UsersQuery } from "./users.types";
+import { ActionResponse, ApiUser, PlatformUser, ReasonDto, UserStatus, UserView, UsersListResponse, UsersQuery } from "./users.types";
 
 /** UI tab → API status param. "ALL" sends nothing. */
 export const VIEW_TO_STATUS: Record<UserView, UserStatus | undefined> = {
@@ -43,4 +43,28 @@ export const usersApi = {
     });
     return res.data;
   },
+
+
+   suspendUser: async (id: string, payload: ReasonDto): Promise<ActionResponse> => {
+    const res = await http.post<ActionResponse>(`admin/users/${id}/suspend`, payload);
+    return res.data;
+  },
+
+
+
+    reactivateUser: async (id: string, payload: ReasonDto): Promise<ActionResponse> => {
+    const res = await http.post<ActionResponse>(`admin/users/${id}/reactivate`, payload);
+    return res.data;
+  },
+
+
+  signOutEverywhere: async (id: string): Promise<ActionResponse> => {
+  const res = await http.post<ActionResponse>(`admin/users/${id}/sign-out`);
+  return res.data;
+},
+};
+
+export const apiErrorMessage = (e: any, fallback = "Something went wrong") => {
+  const msg = e?.response?.data?.message ?? e?.message ?? fallback;
+  return Array.isArray(msg) ? msg.join(", ") : String(msg);
 };

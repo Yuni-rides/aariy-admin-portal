@@ -12,7 +12,7 @@ import {
   hasChildren,
 } from "../categories.helpers";
 
-type CategoryPickerProps = {
+ type CategoryPickerProps = {
   categories: Category[];
   value: string;
   onChange: (id: string) => void;
