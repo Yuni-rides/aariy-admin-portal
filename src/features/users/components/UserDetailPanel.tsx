@@ -3,7 +3,6 @@ import { SensitiveValue } from "@/components/SensitiveValue";
 import { maskPhone } from "@/lib/mask";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { LogOut, Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -29,13 +28,16 @@ type UserDetailPanelProps = {
   user: PlatformUser;
   saving: boolean;
   onSuspend: (reason: string) => Promise<Result>;
-  onReactivate: () => Promise<Result>;
+  onReactivate: (reason: string) => Promise<Result>;
   onSignOutEverywhere: () => Promise<Result>;
   onApproveDeletion: () => Promise<Result>;
   onDeclineDeletion: () => Promise<Result>;
 };
 
 type Confirm = "signOut" | "approveDeletion" | "declineDeletion" | null;
+
+const sellerRoleLabel = (role?: string) =>
+  role ? role.charAt(0) + role.slice(1).toLowerCase() : undefined;
 
 export function UserDetailPanel({
   user,
@@ -49,18 +51,25 @@ export function UserDetailPanel({
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [suspending, setSuspending] = useState(false);
+    const [reactivate, setReactivate] = useState(false);
+
   const [confirm, setConfirm] = useState<Confirm>(null);
 
   useEffect(() => {
     setReason("");
     setReasonError("");
     setSuspending(false);
+    setReactivate(false);
     setConfirm(null);
   }, [user.id]);
 
   const badge = getUserBadge(user);
   const deleted = user.status === "DELETED";
   const [first, ...rest] = user.name.split(" ");
+
+  // null = the list endpoint doesn't send it; hide rather than show a false 0.
+  const sessionsKnown = user.activeSessions !== null;
+  const noSessions = user.activeSessions === 0;
 
   const submitSuspend = async () => {
     if (!reason.trim()) {
@@ -69,6 +78,17 @@ export function UserDetailPanel({
     }
     const res = await onSuspend(reason);
     if (res.success) setSuspending(false);
+  };
+
+
+
+  const submitReactate = async () => {
+    if (!reason.trim()) {
+      setReasonError("Add a reason. It is kept in the audit log.");
+      return;
+    }
+    const res = await onReactivate(reason);
+    if (res.success) setReactivate(false);
   };
 
   const runConfirm = async () => {
@@ -97,55 +117,77 @@ export function UserDetailPanel({
         </div>
       </div>
 
-      {/* Contact */}
+      {/* Contact (masked by the server) */}
       <div className="flex flex-col gap-2 text-sm">
         <div className="flex items-center gap-2.5">
           <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <SensitiveValue value={user.email} kind="email" label="email" target={`User ${user.name}`} />
+          {/* <SensitiveValue value={user.email} kind="email" label="email" target={`User ${user.name}`} /> */}
+          <p>{user.email}</p>
         </div>
         <div className="flex items-center gap-2.5">
           <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <SensitiveValue value={user.mobile} kind="phone" label="mobile number" target={`User ${user.name}`} />
+          {user.mobile ? (
+                      <p>{user.mobile}</p>
+
+            // <SensitiveValue value={user.mobile} kind="phone" label="mobile number" target={`User ${user.name}`} />
+          ) : (
+            <span className="text-muted-foreground">No mobile number</span>
+          )}
         </div>
       </div>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t pt-3 text-[13px]">
-        {user.type === "SELLER" && user.sellerId && (
+        {user.type === "SELLER" && user.sellerName && (
           <>
             <dt className="text-muted-foreground">Seller</dt>
             <dd>
-              <Link href="/sellers" className="text-primary hover:underline">
-                {user.sellerName}
-              </Link>
+              {user.sellerName}
+              {user.sellerRole && (
+                <span className="text-muted-foreground"> · {sellerRoleLabel(user.sellerRole)}</span>
+              )}
             </dd>
           </>
         )}
         <dt className="text-muted-foreground">Joined</dt>
         <dd>{formatDate(user.createdAt)}</dd>
-        <dt className="text-muted-foreground">Last active</dt>
+        <dt className="text-muted-foreground">Last sign-in</dt>
         <dd>{formatDateTime(user.lastActiveAt)}</dd>
-        <dt className="text-muted-foreground">Market</dt>
-        <dd>
-          {user.market} · {user.locale === "ur-PK" ? "Urdu" : "English"}
-        </dd>
-        <dt className="text-muted-foreground">Signed in on</dt>
-        <dd>
-          {user.activeSessions} {user.activeSessions === 1 ? "device" : "devices"}
-        </dd>
+        {user.market && (
+          <>
+            <dt className="text-muted-foreground">Market</dt>
+            <dd>
+              {user.market}
+              {user.locale && ` · ${user.locale === "ur-PK" ? "Urdu" : "English"}`}
+            </dd>
+          </>
+        )}
+        {sessionsKnown && (
+          <>
+            <dt className="text-muted-foreground">Signed in on</dt>
+            <dd>
+              {user.activeSessions} {user.activeSessions === 1 ? "device" : "devices"}
+            </dd>
+          </>
+        )}
         {user.type === "BUYER" && (
           <>
             <dt className="text-muted-foreground">Orders</dt>
             <dd>
               {user.ordersCount}
-              {user.ordersCount > 0 && ` · ${formatPKR(user.totalSpent)}`}
+              {user.ordersCount > 0 && user.totalSpent !== null && ` · ${formatPKR(user.totalSpent)}`}
             </dd>
-            <dt className="text-muted-foreground">Last order</dt>
-            <dd>{formatDate(user.lastOrderAt)}</dd>
+            {user.lastOrderAt !== undefined && (
+              <>
+                <dt className="text-muted-foreground">Last order</dt>
+                <dd>{formatDate(user.lastOrderAt)}</dd>
+              </>
+            )}
           </>
         )}
       </dl>
 
-      {user.type === "BUYER" && !deleted && (
+      {/* Addresses come from the detail endpoint; skip the section until then. */}
+      {user.type === "BUYER" && !deleted && user.addresses !== null && (
         <div className="flex flex-col gap-2 border-t pt-3">
           <h3 className="text-[13px] font-semibold">Addresses</h3>
           {user.addresses.length === 0 ? (
@@ -184,9 +226,9 @@ export function UserDetailPanel({
       {hasDeletionRequest(user) && (
         <div className="flex flex-col gap-3 rounded-[12px] border border-[#F0D9A8] bg-[#FDF6E7] p-3">
           <p className="text-[13px]">
-            <span className="font-semibold">Deletion requested</span> on{" "}
-            {formatDate(user.deletionRequestedAt)}. Check there are no open orders,
-            returns or refunds before approving.
+            <span className="font-semibold">Deletion requested</span>
+            {user.deletionRequestedAt ? ` on ${formatDate(user.deletionRequestedAt)}` : ""}. Check
+            there are no open orders, returns or refunds before approving.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -212,7 +254,7 @@ export function UserDetailPanel({
       {/* Account actions */}
       {!deleted && (
         <div className="flex flex-col gap-3 border-t pt-3">
-          {user.status === "ACTIVE" && suspending && (
+          {(user.status === "ACTIVE" || user.status === "SUSPENDED") && (suspending ||reactivate) && (
             <div>
               <Label htmlFor="suspend-reason" className="mb-1.5 block text-[13px] font-normal text-muted-foreground">
                 Reason for suspension
@@ -223,6 +265,7 @@ export function UserDetailPanel({
                 className="rounded-[10px] bg-white"
                 placeholder="e.g. Repeated cash-on-delivery refusals"
                 value={reason}
+                disabled={saving}
                 onChange={(e) => {
                   setReason(e.target.value);
                   setReasonError("");
@@ -245,10 +288,11 @@ export function UserDetailPanel({
                     className="min-h-11 cursor-pointer rounded-[10px]"
                     onClick={submitSuspend}
                   >
-                    Confirm suspension
+                    {saving ? "Suspending..." : "Confirm suspension"}
                   </Button>
                   <Button
                     variant="secondary"
+                    disabled={saving}
                     className="min-h-11 cursor-pointer rounded-[10px]"
                     onClick={() => setSuspending(false)}
                   >
@@ -258,32 +302,59 @@ export function UserDetailPanel({
               ) : (
                 <Button
                   variant="secondary"
+                  disabled={saving}
                   className="min-h-11 cursor-pointer rounded-[10px] text-destructive"
                   onClick={() => setSuspending(true)}
                 >
                   Suspend
+                  
                 </Button>
               ))}
-            {user.status === "SUSPENDED" && (
-              <Button
-                disabled={saving}
-                className="min-h-11 cursor-pointer rounded-[10px]"
-                onClick={onReactivate}
-              >
-                Reactivate
-              </Button>
-            )}
+      {user.status === "SUSPENDED" && (
+reactivate  ? 
+ (
+                <>
+                  <Button
+                    variant="destructive"
+                    disabled={saving}
+                    className="min-h-11 cursor-pointer rounded-[10px]"
+                    onClick={submitReactate}
+                  >
+                    {saving ? "Reactivete..." : "Confirm reactivate"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={saving}
+                    className="min-h-11 cursor-pointer rounded-[10px]"
+                    onClick={() => setReactivate(false)}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) :
+
+
+  <Button
+    disabled={saving}
+    className="min-h-11 cursor-pointer rounded-[10px]"
+                  onClick={() => setReactivate(true)}
+  >
+    Reactivate
+  </Button>
+)}
             {!suspending && (
               <Button
                 variant="secondary"
-                disabled={saving || user.activeSessions === 0}
-                title={user.activeSessions === 0 ? "Not signed in anywhere" : undefined}
+                disabled={saving }
+                title={noSessions ? "Not signed in anywhere" : undefined}
                 className="min-h-11 cursor-pointer rounded-[10px]"
                 onClick={() => setConfirm("signOut")}
               >
                 <LogOut /> Sign out everywhere
               </Button>
             )}
+
+            
           </div>
         </div>
       )}

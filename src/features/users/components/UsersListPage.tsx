@@ -248,7 +248,7 @@ export default function UsersListPage() {
             user={selected}
             saving={saving}
             onSuspend={async (reason) => notify(await suspendUser(selected.id, reason))}
-            onReactivate={async () => notify(await reactivateUser(selected.id))}
+            onReactivate={async (reason) => notify(await reactivateUser(selected.id,reason))}
             onSignOutEverywhere={async () => notify(await signOutEverywhere(selected.id))}
             onApproveDeletion={async () => notify(await approveDeletion(selected.id))}
             onDeclineDeletion={async () => notify(await declineDeletion(selected.id))}

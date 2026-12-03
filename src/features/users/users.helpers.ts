@@ -24,8 +24,8 @@ export const USER_VIEWS: { value: UserView; label: string }[] = [
   { value: "ALL", label: "All" },
   { value: "ACTIVE", label: "Active" },
   { value: "SUSPENDED", label: "Suspended" },
-  { value: "DELETION_REQUESTED", label: "Deletion requests" },
-  { value: "DELETED", label: "Deleted" },
+  // { value: "DELETION_REQUESTED", label: "Deletion requests" },
+  // { value: "DELETED", label: "Deleted" },
 ];
 
 export const USER_TYPE_OPTIONS = [

@@ -25,11 +25,9 @@ export type PlatformUser = {
   market: string;
   locale: string;
   ordersCount: number;
-  totalSpent: number;
   lastOrderAt?: string | null;
   lastActiveAt?: string | null;
-  activeSessions: number;
-  addresses: UserAddress[];
+
   sellerId?: string;
   sellerName?: string;
   sellerRole?: string;
@@ -37,6 +35,10 @@ export type PlatformUser = {
   suspendReason?: string | null;
   deletionRequestedAt?: string | null;
   createdAt: string;
+
+   totalSpent: number | null;
+  activeSessions: number | null;
+  addresses: UserAddress[] | null;
 };
 
 export type UsersFilter = {
@@ -78,4 +80,15 @@ export type UsersListResponse = {
     meta: { page: number; limit: number; total: number };
     counts: UserCounts;
   };
+};
+
+
+
+export type ReasonDto = { reason: string };
+
+export type ActionResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data?: unknown;
 };
