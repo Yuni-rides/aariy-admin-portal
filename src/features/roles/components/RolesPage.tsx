@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Banknote, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Banknote, Lock, Pencil, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -10,53 +10,45 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { useStaffStore } from "@/features/staff/staff.store";
 import { useRolesStore } from "../roles.store";
 import { PermissionMatrix } from "../roles.types";
-import {
-  ACTIONS,
-  MODULES,
-  countPermissions,
-  hasPermission,
-  moduleState,
-  samePermissions,
-  setModuleAll,
-  summarizePermissions,
-  togglePermission,
-} from "../roles.helpers";
+
 import { RoleFormDialog } from "./RoleFormDialog";
+import { ACTIONS, countPermissions, hasPermission, MODULES, moduleState, samePermissions, setModuleAll, summarizePermissions, togglePermission } from "../roles.helpers";
 
 type Result = { success: boolean; message: string };
+type ConfirmAction = "delete" | "reset" | null;
 
 export default function RolesPage() {
   const {
     roles,
     loading,
+    error,
     saving,
     fetchRoles,
     savePermissions,
+    resetRole,
     createRole,
     updateRoleDetails,
     deleteRole,
   } = useRolesStore();
-  const { staff, fetchStaff } = useStaffStore();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** Unsaved edits, per role id. */
   const [drafts, setDrafts] = useState<Record<string, PermissionMatrix>>({});
   const [roleDialog, setRoleDialog] = useState<"new" | "edit" | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
 
   useEffect(() => {
     fetchRoles();
-    fetchStaff();
-  }, [fetchRoles, fetchStaff]);
+  }, [fetchRoles]);
 
   useEffect(() => {
-    if (!selectedId && roles.length) setSelectedId(roles[0].id);
+    if ((!selectedId || !roles.some((r) => r.id === selectedId)) && roles.length) setSelectedId(roles[0].id);
   }, [roles, selectedId]);
 
   const role = roles.find((r) => r.id === selectedId);
+  const readOnly = !!role && !role.editable;
   const matrix = role ? drafts[role.id] ?? role.permissions : {};
 
   const changed = useMemo(
@@ -64,7 +56,7 @@ export default function RolesPage() {
       Object.fromEntries(
         Object.entries(drafts).filter(([id, m]) => {
           const r = roles.find((x) => x.id === id);
-          return r && !samePermissions(r.permissions, m);
+          return r && r.editable && !samePermissions(r.permissions, m);
         }),
       ),
     [drafts, roles],
@@ -79,8 +71,6 @@ export default function RolesPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [changedCount]);
 
-  const staffWithRole = (id: string) => staff.filter((m) => m.role === id && m.status !== "DEACTIVATED");
-
   const notify = <T extends Result>(res: T): T => {
     toast(
       res.success
@@ -91,16 +81,38 @@ export default function RolesPage() {
   };
 
   const edit = (next: PermissionMatrix) => {
-    if (!role) return;
+    if (!role || readOnly) return;
     setDrafts((d) => ({ ...d, [role.id]: next }));
   };
 
   const save = async () => {
     const res = notify(await savePermissions(changed));
-    if (res.success) setDrafts({});
+    // Keep the drafts of roles that failed so nothing typed is lost.
+    const failed = new Set(res.failedIds ?? []);
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => failed.has(id))));
   };
 
-  const holders = role ? staffWithRole(role.id) : [];
+  const dropDraft = (id: string) => setDrafts(({ [id]: _, ...rest }) => rest);
+
+  const runConfirm = async () => {
+    if (!role) return;
+    if (confirmAction === "reset") {
+      const res = notify(await resetRole(role.id));
+      if (res.success) {
+        setConfirmAction(null);
+        dropDraft(role.id);
+      }
+      return;
+    }
+    const res = notify(await deleteRole(role.id, role.staffCount));
+    if (res.success) {
+      setConfirmAction(null);
+      dropDraft(role.id);
+      setSelectedId(roles.find((r) => r.id !== role.id)?.id ?? null);
+    }
+  };
+
+  const holders = role?.staffCount ?? 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -117,7 +129,12 @@ export default function RolesPage() {
               <StatusBadge tone="warning">
                 {changedCount} {changedCount === 1 ? "role" : "roles"} not saved
               </StatusBadge>
-              <Button variant="ghost" className="min-h-11 cursor-pointer rounded-[10px]" onClick={() => setDrafts({})}>
+              <Button
+                variant="ghost"
+                disabled={saving}
+                className="min-h-11 cursor-pointer rounded-[10px]"
+                onClick={() => setDrafts({})}
+              >
                 Discard
               </Button>
             </>
@@ -165,7 +182,14 @@ export default function RolesPage() {
         </button>
       </div>
 
-      {loading || !role ? (
+      {error && !roles.length ? (
+        <Card className="flex flex-col items-center gap-3 rounded-2xl p-8 text-center text-sm shadow-none">
+          <p className="text-destructive">{error}</p>
+          <Button variant="secondary" className="min-h-11 cursor-pointer rounded-[10px]" onClick={() => fetchRoles(true)}>
+            Try again
+          </Button>
+        </Card>
+      ) : loading || !role ? (
         <Card className="rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-none">Loading...</Card>
       ) : (
         <Card className="flex flex-col gap-4 rounded-2xl p-[18px] shadow-none">
@@ -179,31 +203,68 @@ export default function RolesPage() {
                 ) : (
                   <StatusBadge tone="info">Custom</StatusBadge>
                 )}
+                {readOnly && (
+                  <StatusBadge tone="neutral">
+                    <Lock className="mr-1 inline h-3 w-3" /> Locked
+                  </StatusBadge>
+                )}
               </div>
               {role.description && <p className="text-[13px] text-muted-foreground">{role.description}</p>}
               <p className="mt-1 text-[13px] text-muted-foreground">
                 {countPermissions(matrix)} permissions · {summarizePermissions(role.id, matrix)} ·{" "}
                 <Link href="/staff" className="text-primary hover:underline">
-                  {holders.length} {holders.length === 1 ? "staff member" : "staff"}
+                  {holders} {holders === 1 ? "staff member" : "staff"}
                 </Link>
               </p>
             </div>
-            {!role.isSystem && (
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" className="cursor-pointer rounded-[10px]" onClick={() => setRoleDialog("edit")}>
-                  <Pencil /> Rename
-                </Button>
+            <div className="flex gap-2">
+              {role.isSystem && role.editable && (
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  className="cursor-pointer rounded-[10px] text-destructive"
-                  onClick={() => setConfirmDelete(true)}
+                  disabled={saving}
+                  className="cursor-pointer rounded-[10px]"
+                  onClick={() => setConfirmAction("reset")}
                 >
-                  <Trash2 /> Delete
+                  <RotateCcw /> Reset to default
                 </Button>
-              </div>
-            )}
+              )}
+              {!role.isSystem && (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="cursor-pointer rounded-[10px]"
+                    onClick={() => setRoleDialog("edit")}
+                  >
+                    <Pencil /> Rename
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="cursor-pointer rounded-[10px] text-destructive"
+                    onClick={() => setConfirmAction("delete")}
+                  >
+                    <Trash2 /> Delete
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
+
+          {readOnly && (
+            <p className="rounded-[10px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+              {role.name} always has every permission. It can&apos;t be changed.
+            </p>
+          )}
+
+          {role.unknownPermissions.length > 0 && (
+            <p className="rounded-[10px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+              This role also has {role.unknownPermissions.length} permission
+              {role.unknownPermissions.length === 1 ? "" : "s"} this screen doesn&apos;t show yet (
+              {role.unknownPermissions.join(", ")}). They are kept when you save.
+            </p>
+          )}
 
           {/* Matrix */}
           <div className="overflow-x-auto">
@@ -228,9 +289,10 @@ export default function RolesPage() {
                   return (
                     <tr key={mod.key} className="border-t">
                       <td className="px-2 py-2.5">
-                        <label className="flex cursor-pointer items-center gap-2.5">
+                        <label className={cn("flex items-center gap-2.5", !readOnly && "cursor-pointer")}>
                           <Checkbox
                             checked={state === "all" ? true : state === "some" ? "indeterminate" : false}
+                            disabled={readOnly || saving}
                             onCheckedChange={() => edit(setModuleAll(matrix, mod.key, state !== "all"))}
                             aria-label={`All ${mod.label} permissions`}
                             className="h-4 w-4 rounded"
@@ -256,6 +318,7 @@ export default function RolesPage() {
                               {applies ? (
                                 <Checkbox
                                   checked={hasPermission(matrix, mod.key, a.key)}
+                                  disabled={readOnly || saving}
                                   onCheckedChange={() => edit(togglePermission(matrix, mod.key, a.key))}
                                   aria-label={`${mod.label}: ${a.label}`}
                                   title={mod.hints?.[a.key]}
@@ -297,26 +360,26 @@ export default function RolesPage() {
       />
 
       <ConfirmDialog
-        open={confirmDelete}
-        destructive
+        open={confirmAction !== null}
+        destructive={confirmAction === "delete"}
         loading={saving}
-        title={`Delete the ${role?.name ?? ""} role?`}
-        description={
-          holders.length
-            ? `${holders.length} staff still have this role. Move them to another role on the Staff page first.`
-            : "This can't be undone."
+        title={
+          confirmAction === "reset"
+            ? `Reset ${role?.name ?? ""} to its default permissions?`
+            : `Delete the ${role?.name ?? ""} role?`
         }
-        confirmLabel="Delete role"
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={async () => {
-          if (!role) return;
-          const res = notify(await deleteRole(role.id, holders.length));
-          if (res.success) {
-            setConfirmDelete(false);
-            setDrafts(({ [role.id]: _, ...rest }) => rest);
-            setSelectedId(roles.find((r) => r.id !== role.id)?.id ?? null);
-          }
-        }}
+        description={
+          confirmAction === "reset"
+            ? `Every change made to this role is replaced with the built-in defaults${
+                holders ? `. ${holders} staff with this role are affected on their next request` : ""
+              }.${role && changed[role.id] ? " Your unsaved edits to it are discarded too." : ""}`
+            : holders
+              ? `${holders} staff still have this role. Move them to another role on the Staff page first.`
+              : "This can't be undone."
+        }
+        confirmLabel={confirmAction === "reset" ? "Reset role" : "Delete role"}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={runConfirm}
       />
     </div>
   );

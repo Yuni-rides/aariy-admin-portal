@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/Table";
 import { SensitiveValue } from "@/components/SensitiveValue";
 import { toast } from "@/hooks/useToast";
-import { formatPKR } from "@/lib/format";
+import { formatPKR, toMediaUrl } from "@/lib/format";
 import { useOrdersStore } from "@/features/orders/orders.store";
 import { ORDERS_MOCK } from "@/features/orders/orders.mock";
 import {
@@ -122,11 +122,11 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
         <div className="flex items-center gap-4">
           {seller.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={seller.logoUrl}
-              alt=""
-              className="h-14 w-14 rounded-2xl border object-cover"
-            />
+        <img
+    src={toMediaUrl(process.env.NEXT_PUBLIC_MEDIA_BASE_URL, seller.logoUrl)}
+    alt={seller.name ? `${seller.name} logo` : "Seller logo"}
+    className="h-14 w-14 rounded-2xl border object-cover"
+  />
           ) : (
             <span className="grid h-14 w-14 place-items-center rounded-2xl bg-accent text-xl font-semibold text-primary">
               {seller.name.slice(0, 1)}

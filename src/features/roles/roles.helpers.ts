@@ -193,3 +193,59 @@ export const roleName = (roles: Pick<Role, "id" | "name">[], id: string) =>
 
 export const countPermissions = (m: PermissionMatrix) =>
   MODULES.reduce((n, mod) => n + (m[mod.key] ?? []).length, 0);
+
+// ── API conversion ──────────────────────────────────────
+
+/** UI module key ↔ API prefix ("audit", not "audit_log"). */
+const MODULE_API_KEY: Record<ModuleKey, string> = {
+  DASHBOARD: "dashboard",
+  CATEGORIES: "categories",
+  SELLERS: "sellers",
+  PRODUCTS: "products",
+  USERS: "users",
+  ORDERS: "orders",
+  REFUNDS: "refunds",
+  SUPPORT: "support",
+  PAYOUTS: "payouts",
+  RECONCILIATION: "reconciliation",
+  REPORTS: "reports",
+  TIERS: "tiers",
+  STAFF: "staff",
+  ROLES: "roles",
+  AUDIT_LOG: "audit",
+  PERSONAL_DATA: "personal_data",
+  SETTINGS: "settings",
+};
+
+const API_TO_MODULE = Object.fromEntries(
+  Object.entries(MODULE_API_KEY).map(([k, v]) => [v, k]),
+) as Record<string, ModuleKey>;
+
+/** "orders.approve" strings → matrix. Anything the UI doesn't know is kept aside, not dropped. */
+export function fromPermissionStrings(list: string[]): { matrix: PermissionMatrix; unknown: string[] } {
+  const matrix: PermissionMatrix = {};
+  const unknown: string[] = [];
+  for (const p of list) {
+    const [apiModule, apiAction] = p.split(".");
+    const module = API_TO_MODULE[apiModule];
+    const action = apiAction?.toUpperCase() as PermissionAction;
+    const allowed = module ? MODULES.find((m) => m.key === module)?.actions : undefined;
+    if (!module || !allowed || !allowed.includes(action)) {
+      unknown.push(p);
+      continue;
+    }
+    const current = matrix[module] ?? [];
+    matrix[module] = [...current, action];
+  }
+  return { matrix, unknown };
+}
+
+/** Matrix → "orders.approve" strings, plus the unknown ones carried over. */
+export function toPermissionStrings(m: PermissionMatrix, unknown: string[] = []): string[] {
+  const known = MODULES.flatMap((mod) =>
+    (m[mod.key] ?? [])
+      .filter((a) => mod.actions.includes(a))
+      .map((a) => `${MODULE_API_KEY[mod.key]}.${a.toLowerCase()}`),
+  );
+  return [...known, ...unknown];
+}

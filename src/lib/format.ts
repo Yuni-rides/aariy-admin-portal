@@ -28,3 +28,12 @@ export function downloadCsv(
   a.click();
   URL.revokeObjectURL(url);
 }
+
+
+export const toMediaUrl = (baseUrl?: string, path?: string | null) => {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  const cleanBase = (baseUrl ?? "").replace(/\/+$/, "");
+  const cleanPath = path.replace(/^\/+/, "");
+  return cleanBase ? `${cleanBase}/${cleanPath}` : `/${cleanPath}`;
+};

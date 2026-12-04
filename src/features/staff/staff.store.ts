@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { useAuthStore } from "@/features/auth/auth.store";
-import { InviteStaffDto, IssuedLink, SetupLinkKind, StaffMember, StaffRole } from "./staff.types";
+import { GetStaffParams, InviteStaffDto, IssuedLink, SetupLinkKind, StaffMember, StaffRole, StaffWithoutTwoStep } from "./staff.types";
 import { STAFF_MOCK } from "./staff.mock";
 import { useRolesStore } from "@/features/roles/roles.store";
 import { SUPER_ADMIN_ROLE_ID, roleName } from "@/features/roles/roles.helpers";
 import { LINK_TTL_HOURS, isValidEmail } from "./staff.helpers";
+import { staffApi } from "./staff.api";
 
 type Result = { success: boolean; message: string };
 type LinkResult = Result & { link?: IssuedLink };
@@ -14,6 +15,13 @@ type StaffStore = {
   saving: boolean;
   error: string | null;
   staff: StaffMember[];
+    meta: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+  withoutTwoStep: StaffWithoutTwoStep[];
+
 
   fetchStaff: () => Promise<void>;
   inviteStaff: (dto: InviteStaffDto) => Promise<LinkResult>;
@@ -42,7 +50,7 @@ const makeLink = (m: StaffMember, kind: SetupLinkKind): IssuedLink => {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   return {
-    kind,
+   kind: kind,
     staffName: m.name,
     email: m.email,
     url: `${origin}/set-password?token=${token}`,
@@ -64,64 +72,146 @@ export const useStaffStore = create<StaffStore>((set, get) => {
     saving: false,
     error: null,
     staff: [],
+      meta: {
+    page: 1,
+    limit: 10,
+    total: 0,
+  },
+  withoutTwoStep: [],
 
-    fetchStaff: async () => {
-      set({ loading: true, error: null });
-      try {
-        // TODO(api): const res = await staffApi.getStaff();
-        set({ staff: source(), loading: false });
-      } catch (e: any) {
-        set({ error: e?.response?.data?.message ?? "Something went wrong", loading: false });
-      }
-    },
 
-    inviteStaff: async (dto) => {
-      const name = dto.name.trim();
-      const email = dto.email.trim().toLowerCase();
-      if (!name) return { success: false, message: "Name is required" };
-      if (!isValidEmail(email)) return { success: false, message: "Enter a valid email" };
-      const roles = useRolesStore.getState().roles;
-      if (dto.role === SUPER_ADMIN_ROLE_ID || !roles.some((r) => r.id === dto.role))
-        return { success: false, message: "Choose a role" };
-      if (source().some((m) => m.email.toLowerCase() === email))
-        return { success: false, message: "Someone with this email is already on the staff list" };
+fetchStaff: async (params?: GetStaffParams) => {
+  set({ loading: true, error: null });
+  try {
+    const res = await staffApi.getStaff(params);
+    const list = Array.isArray(res?.data?.data) ? res.data.data : [];
 
-      set({ saving: true });
-      // TODO(api): const res = await staffApi.invite({ name, email, role });
-      const member: StaffMember = {
-        id: `staff-${Date.now()}`,
-        name,
-        email,
-        role: dto.role,
-        status: "PENDING",
-        // Set up by the person on first sign-in.
-        mfaEnabled: false,
-        lastLoginAt: null,
-        invitedBy: actorName(),
-        invitedAt: new Date().toISOString(),
-      };
-      const link = makeLink(member, "SETUP");
-      member.linkExpiresAt = link.expiresAt;
-      set({ staff: [...source(), member], saving: false });
-      return { success: true, message: `${name} invited as ${roleName(roles, dto.role)}`, link };
-    },
+    set({
+      staff: list,
+      meta: res?.data?.meta ?? null,
+      withoutTwoStep: res?.data?.withoutTwoStep ?? [],
+      loading: false,
+    });
+  } catch (e: any) {
+    set({
+      error: e?.response?.data?.message ?? e?.message ?? "Something went wrong",
+      loading: false,
+    });
+  }
+},
 
-    issueLink: async (id) => {
-      const m = find(id);
-      if (!m) return { success: false, message: "Staff member not found" };
-      if (m.status === "DEACTIVATED") return { success: false, message: "Reactivate this account first" };
-      set({ saving: true });
-      const kind: SetupLinkKind = m.status === "PENDING" ? "SETUP" : "RESET";
-      // TODO(api): await staffApi.issueLink(id, kind) — any older link stops working.
-      const link = makeLink(m, kind);
-      patch(id, { linkExpiresAt: link.expiresAt });
-      set({ saving: false });
-      return {
-        success: true,
-        message: kind === "SETUP" ? "New setup link created" : "Password reset link created",
-        link,
-      };
-    },
+ inviteStaff: async (dto) => {
+  const name = dto.name.trim();
+  const email = dto.email.trim().toLowerCase();
+  if (!name) return { success: false, message: "Name is required" };
+  if (!isValidEmail(email)) return { success: false, message: "Enter a valid email" };
+
+  const roles = useRolesStore.getState().roles;
+  if (dto.role === SUPER_ADMIN_ROLE_ID || !roles.some((r) => r.id === dto.role)) {
+    return { success: false, message: "Choose a role" };
+  }
+  if (source().some((m) => m.email.toLowerCase() === email)) {
+    return { success: false, message: "Someone with this email is already on the staff list" };
+  }
+
+  set({ saving: true });
+  try {
+    const res = await staffApi.inviteStaff({
+      fullName: name,
+      email,
+      role: dto.role,
+    });
+
+    const created = res?.data;
+    const member: StaffMember = {
+      id: created?.id ?? `staff-${Date.now()}`,
+      name,
+      email,
+      role: created?.role ?? dto.role,
+      customRoleId: created?.customRoleId ?? null,
+      roleName: created?.roleName ?? roleName(roles, dto.role),
+      status: created?.status ?? "PENDING",
+      twoStepEnabled: Boolean(created?.mfaEnrolled),
+      setupLinkExpired: false,
+      lastLoginAt: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    const link = created?.setupLink
+      ? ({
+          url: created.setupLink,
+          expiresAt: created.setupLinkExpiresAt ?? "",
+          kind: "SETUP",
+        } as IssuedLink)
+      : undefined;
+
+    set({
+      staff: [...source(), member],
+      saving: false,
+    });
+
+    return {
+      success: res?.status ?? true,
+      message: res?.message ?? `${name} invited as ${member.roleName ?? dto.role}`,
+      link,
+    };
+  } catch (e: any) {
+    set({ saving: false });
+    return {
+      success: false,
+      message: e?.response?.data?.message ?? e?.message ?? "Failed to invite staff",
+    };
+  }
+},
+
+
+
+issueLink: async (id) => {
+  const m = find(id);
+  if (!m) return { success: false, message: "Staff member not found" };
+  if (m.status === "DEACTIVATED") {
+    return { success: false, message: "Reactivate this account first" };
+  }
+
+  set({ saving: true });
+  const fallbackKind: SetupLinkKind = m.status === "PENDING" ? "SETUP" : "RESET";
+
+  try {
+    const res = await staffApi.issueLink(id);
+    const data = res?.data;
+    const kind: SetupLinkKind = data?.kind ?? fallbackKind;
+
+    patch(id, {
+      setupLinkExpired: false,
+      linkExpiresAt: data?.expiresAt ?? null,
+    });
+
+ const link: IssuedLink | undefined = data?.link
+  ? {
+     staffName : m.name,
+      email: m.email,
+      
+      kind:kind,
+      url: data.link,
+      expiresAt: data.expiresAt ?? "",
+    }
+  : undefined;
+    set({ saving: false });
+    return {
+      success: res?.status ?? true,
+      message:
+        res?.message ??
+        (kind === "SETUP" ? "New setup link created" : "Password reset link created"),
+      link,
+    };
+  } catch (e: any) {
+    set({ saving: false });
+    return {
+      success: false,
+      message: e?.response?.data?.message ?? e?.message ?? "Failed to issue link",
+    };
+  }
+},
 
     changeRole: async (id, role) => {
       const m = find(id);
