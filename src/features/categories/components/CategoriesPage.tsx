@@ -214,7 +214,7 @@ const toggleCategoryStatus = useCategoriesStore((s) => s.toggleCategoryStatus);
         <div className="lg:col-span-2">
           {creating ? (
             <CategoryEditor
-              categories={categories}
+              categories={flatCategories}
               defaultParentId={createParentId}
               saving={saving}
               onSubmit={handleSubmit}
@@ -222,7 +222,7 @@ const toggleCategoryStatus = useCategoriesStore((s) => s.toggleCategoryStatus);
             />
           ) : selected ? (
             <CategoryEditor
-              categories={categories}
+              categories={flatCategories}
               category={selected}
               saving={saving}
               onSubmit={handleSubmit}

@@ -82,6 +82,8 @@ export function CategoryTree({
               title={`Add sub-category under ${node.name}`}
               className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-white hover:text-primary hover:opacity-100 group-hover:opacity-100"
               onClick={() => {
+                
+                console.log("PRESS")
                 // Expand the parent so the new child shows up once created.
                 if (hasKids && !isOpen) toggle(node.id);
                 onAddChild(node.id);

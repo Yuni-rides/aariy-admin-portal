@@ -1,27 +1,32 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import Cookies from "js-cookie";
 import { authApi } from "./auth.api";
 import { AuthUser, LoginDto, SetPasswordDto } from "./auth.types";
-import { buildPermissionMap } from "./permission.utils";
-import Cookies from "js-cookie";
-import { AUTH_BYPASS, MOCK_ACCESS_TOKEN, buildMockUser } from "./auth.mock";
+
+type Result = { success: boolean; message: string };
 
 type AuthStore = {
   user: AuthUser | null;
   accessToken: string | null;
+  refreshToken: string | null;
   loading: boolean;
   error: string | null;
-  refreshToken: string | null
 
-  login: (dto: LoginDto) => Promise<{ success: boolean; message: string }>;
-    getProfile: () => Promise<{ success: boolean; message: string }>;
-
+  login: (dto: LoginDto) => Promise<Result>;
+  getProfile: () => Promise<Result>;
   logout: (fcmToken: string) => Promise<void>;
-  setPassword: (
-    dto: SetPasswordDto,
-  ) => Promise<{ success: boolean; message: string }>;
-    setTokens: (accessToken: string, refreshToken?: string | null) => void;   // ← yahan
+  setPassword: (dto: SetPasswordDto) => Promise<Result>;
+  /** Saves new tokens after login or a refresh, and keeps the "token" cookie in step. */
+  setTokens: (accessToken: string, refreshToken?: string | null) => void;
+};
 
+const COOKIE_OPTIONS = { expires: 1, sameSite: "lax" as const }; // 1 day
+
+/** Removes every trace of the session from this browser. */
+const clearSession = () => {
+  Cookies.remove("token");
+  localStorage.removeItem("auth-storage");
 };
 
 export const useAuthStore = create<AuthStore>()(
@@ -29,29 +34,21 @@ export const useAuthStore = create<AuthStore>()(
     (set) => ({
       user: null,
       accessToken: null,
+      refreshToken: null,
       loading: false,
       error: null,
-      refreshToken:null,
+
+      // ── Tokens ────────────────────────────────────────
+      setTokens: (accessToken, refreshToken) => {
+        Cookies.set("token", accessToken, COOKIE_OPTIONS);
+        set({ accessToken, ...(refreshToken ? { refreshToken } : {}) });
+      },
+
+      // ── Login ─────────────────────────────────────────
       login: async (dto) => {
         set({ loading: true, error: null });
-
-        // TEMPORARY: accept any email/password until the auth API is ready.
-        // if (AUTH_BYPASS) {
-        //   Cookies.set("token", MOCK_ACCESS_TOKEN, { expires: 1, sameSite: "lax" });
-        //   set({
-        //     user: buildMockUser(dto.email),
-        //     accessToken: MOCK_ACCESS_TOKEN,
-        //     loading: false,
-        //   });
-        //   return { success: true, message: "Logged in (test mode)" };
-        // }
-
         try {
           const res = await authApi.login(dto);
-
-
-
-
 
           if (!res.status || !res.data) {
             const message = res.message ?? "Invalid email or password";
@@ -59,39 +56,22 @@ export const useAuthStore = create<AuthStore>()(
             return { success: false, message };
           }
 
-          console.log("[Login][data]",res)
-
-
           const apiUser = res.data.staff;
-          const role = apiUser.role;
-
-          const permissions = buildPermissionMap(apiUser.permissions??[]);
-
           const user: AuthUser = {
             id: apiUser.id,
             email: apiUser.email,
             fullName: apiUser.fullName,
-            // lastName: apiUser.lastName,
-            role: role,
-            permissions: apiUser.permissions,
+            role: apiUser.role,
+            permissions: apiUser.permissions ?? [],
             mfaEnabled: apiUser.mfaEnabled,
-            lastSignInAt: apiUser.lastSignInAt
+            lastSignInAt: apiUser.lastSignInAt,
           };
 
-          const { accessToken, refreshToken } = res.data;
+          const accessToken = res.data.accessToken;
+          const refreshToken = res.data.refreshToken ?? null;
 
-          Cookies.set("token", accessToken, {
-            expires: 1, // 1 day
-            sameSite: "lax",
-          });
-
-          set({
-            user,
-            accessToken: accessToken,
-                        refreshToken: refreshToken ?? null, // ← this was missing
-
-            loading: false,
-          });
+          Cookies.set("token", accessToken, COOKIE_OPTIONS);
+          set({ user, accessToken, refreshToken, loading: false });
 
           return { success: true, message: res.message };
         } catch (e: any) {
@@ -101,56 +81,46 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
+      // ── Profile ───────────────────────────────────────
       getProfile: async () => {
-  try {
-    const res = await authApi.getProfile();
-
-    if (res.status === true && res.data) {
-      const apiUser = res.data;
-
-      const user: AuthUser = {
-        id: apiUser.id,
-        email: apiUser.email,
-        fullName: apiUser.fullName,
-        // lastName: apiUser.lastName, // <-- Agar response model mein nahi hai toh hata dein
-        role: apiUser.role,
-        permissions: apiUser.permissions ?? [],
-        mfaEnabled: apiUser.mfaEnabled,
-        lastSignInAt: apiUser.lastSignInAt,
-      };
-
-      set({ user });
-      return { success: true, message: res.message };
-    }
-
-    // Agar res.status false ho toh yeh return hoga (TypeScript error khatam)
-    return { success: false, message: res.message ?? "Failed to fetch profile" };
-  } catch (e: any) {
-    const message = e?.response?.data?.message ?? "Failed to fetch profile";
-    console.error("Failed to fetch profile:", e);
-    return { success: false, message };
-  }
-},
-
-      logout: async (fcmToken: string) => {
         try {
-          console.log("[auth.store] logout run")
-          // if (!AUTH_BYPASS) 
-            await authApi.logout({ fcmToken });
-
-                 Cookies.remove("token");
-          localStorage.removeItem("auth-storage");
-          set({ user: null, accessToken: null,refreshToken: null  });
-
-          window.location.href = "/login";
-        } catch (error) {
-          console.error("Logout API failed", error);
-        } finally {
-                    Cookies.remove("token");
-          localStorage.removeItem("auth-storage");
+          const res = await authApi.getProfile();
+          if (res.status === true && res.data) {
+            const apiUser = res.data;
+            const user: AuthUser = {
+              id: apiUser.id,
+              email: apiUser.email,
+              fullName: apiUser.fullName,
+              role: apiUser.role,
+              permissions: apiUser.permissions ?? [],
+              mfaEnabled: apiUser.mfaEnabled,
+              lastSignInAt: apiUser.lastSignInAt,
+            };
+            set({ user });
+            return { success: true, message: res.message };
+          }
+          return { success: false, message: res.message ?? "Failed to fetch profile" };
+        } catch (e: any) {
+          const message = e?.response?.data?.message ?? "Failed to fetch profile";
+          return { success: false, message };
         }
       },
 
+      // ── Logout ────────────────────────────────────────
+      logout: async (fcmToken) => {
+        try {
+          await authApi.logout({ fcmToken });
+        } catch (error) {
+          console.error("Logout API failed", error);
+        } finally {
+          // Sign out on this device even if the API call failed.
+          clearSession();
+          set({ user: null, accessToken: null, refreshToken: null });
+          window.location.href = "/login";
+        }
+      },
+
+      // ── Set password ──────────────────────────────────
       setPassword: async (dto) => {
         set({ loading: true, error: null });
         try {
@@ -158,38 +128,28 @@ export const useAuthStore = create<AuthStore>()(
           set({ loading: false });
           return { success: res.status, message: res.message };
         } catch (e: any) {
-          const message =
-            e?.response?.data?.message ?? "Failed to set password";
+          const message = e?.response?.data?.message ?? "Failed to set password";
           set({ loading: false, error: message });
           return { success: false, message };
         }
       },
-
-       setTokens: (accessToken, refreshToken) => {
-        Cookies.set("token", accessToken, { expires: 1, sameSite: "lax" });
-        set({ accessToken, ...(refreshToken ? { refreshToken } : {}) });
-      },
-
     }),
     {
       name: "auth-storage",
+      // Only these are saved in localStorage; loading/error start fresh on every page load.
       partialize: (state) => ({
         user: state.user,
         accessToken: state.accessToken,
-                refreshToken: state.refreshToken, // ← this was missing
-
+        refreshToken: state.refreshToken,
       }),
     },
-
-       
   ),
 );
 
+// Another tab refreshed the tokens: load them here too, so this tab doesn't
+// send an old refresh token that the server has already replaced.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (e.key === "auth-storage") useAuthStore.persist.rehydrate();
   });
 }
-
-
-

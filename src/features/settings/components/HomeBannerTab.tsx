@@ -29,13 +29,14 @@ import {
   validateBanner,
 } from "../settings.helpers";
 import { BannerPreview } from "./BannerPreview";
+import { useSellersStore } from "@/features/sellers/sellers.store";
 
 type Result = { success: boolean; message: string };
 
 type HomeBannerTabProps = {
   banner: HomeBanner;
   stamp?: EditStamp;
-  sellers: Seller[];
+  // sellers: Seller[];
   products: Product[];
   saving: boolean;
   onSave: (banner: HomeBanner) => Promise<Result>;
@@ -76,6 +77,12 @@ function SlideEditor({
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
 }) {
+
+
+
+
+
+  
   const fileRef = useRef<HTMLInputElement>(null);
   const seller = sellers.find((s) => s.id === slide.sellerId);
   const issue = getSlideIssue(slide, seller);
@@ -246,16 +253,35 @@ function SlideEditor({
   );
 }
 
-export function HomeBannerTab({ banner, stamp, sellers, products, saving, onSave }: HomeBannerTabProps) {
+export function HomeBannerTab({ banner, stamp,  products, saving, onSave }: HomeBannerTabProps) {
   const [form, setForm] = useState<HomeBanner>(banner);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => setForm(banner), [banner]);
 
+  const { sellers: storeSellers, fetchSellers } = useSellersStore();
+
+useEffect(() => {
+
+    fetchSellers({ status: "APPROVED", page: 1, limit: 100 });
+  
+
+  console.log(storeSellers)
+}, [ fetchSellers]);
+
+useEffect(() => {
+  console.log("Updated sellers:", storeSellers);
+}, [storeSellers]);
+const [seller, setSeller] = useState<Seller | null>(null);  
+  const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
+
+
+
+
   const dirty = JSON.stringify(form) !== JSON.stringify(banner);
-  const live = useMemo(() => resolveBanner(form, sellers), [form, sellers]);
+  const live = useMemo(() => resolveBanner(form, storeSellers), [form, storeSellers]);
   const takenSellerIds = new Set(form.slides.map((s) => s.sellerId).filter(Boolean));
-  const saleBrands = sellers.filter((s) => s.status === "APPROVED" && isSaleRunning(s));
+  // const saleBrands = sellers.filter((s) => s.status === "APPROVED" && isSaleRunning(s));
 
   const updateSlide = (id: string, patch: Partial<BannerSlide>) =>
     setForm((f) => ({ ...f, slides: f.slides.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
@@ -289,12 +315,12 @@ export function HomeBannerTab({ banner, stamp, sellers, products, saving, onSave
           </div>
           {dirty && <StatusBadge tone="warning">Not saved</StatusBadge>}
         </div>
-        <BannerPreview slides={live} sellers={sellers} products={products} rotateSeconds={form.rotateSeconds} />
+        {/* <BannerPreview slides={live} sellers={storeSellers} products={products} rotateSeconds={2} /> */}
         <ol className="flex flex-wrap gap-2 text-[13px]">
           {live.map((l, i) => (
             <li key={l.sellerId} className="flex items-center gap-1.5 rounded-full border bg-white px-3 py-1">
               <span className="font-medium">
-                {i + 1}. {sellers.find((s) => s.id === l.sellerId)?.name}
+                {i + 1}. {storeSellers.find((s) => s.id === l.sellerId)?.name}
               </span>
               <StatusBadge tone={l.source === "PICKED" ? "info" : "warning"}>
                 {l.source === "PICKED" ? "Picked" : "On sale"}
@@ -315,11 +341,11 @@ export function HomeBannerTab({ banner, stamp, sellers, products, saving, onSave
           />
           <span>
             <span className="block text-sm font-medium">Fill empty spots with brands on sale</span>
-            <span className="block text-[13px] text-muted-foreground">
+            {/* <span className="block text-[13px] text-muted-foreground">
               {saleBrands.length
                 ? `On sale now: ${saleBrands.map((s) => `${s.name} (${s.activeSale!.discountPercent}% off)`).join(", ")}. Biggest discount first.`
                 : "No approved brand is running a sale right now."}
-            </span>
+            </span> */}
           </span>
         </label>
         <FilterSelect
@@ -358,7 +384,7 @@ export function HomeBannerTab({ banner, stamp, sellers, products, saving, onSave
             slide={slide}
             index={i}
             count={form.slides.length}
-            sellers={sellers}
+            sellers={storeSellers}
             products={products}
             takenSellerIds={takenSellerIds}
             errors={errors}

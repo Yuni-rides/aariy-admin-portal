@@ -103,40 +103,23 @@ export function SellerReviewPanel({
         <dt className="text-muted-foreground">Legal entity</dt>
         <dd className="truncate">{seller.legalName || "—"}</dd>
         <dt className="text-muted-foreground">Email</dt>
-        <dd className="min-w-0">
-          <SensitiveValue
-            value={seller.contactEmail || "—"}
-            kind="email"
-            label="seller email"
-            target={`Seller ${seller.name}`}
-          />
-        </dd>
+                <dd className="truncate">{seller.contactEmail || "—"}</dd>
+
+
+
+     
         <dt className="text-muted-foreground">Phone</dt>
         <dd className="min-w-0">
-          <SensitiveValue
-            value={seller.contactPhone || "—"}
-            kind="phone"
-            label="seller phone"
-            target={`Seller ${seller.name}`}
-          />
+        
+          {seller.contactPhone}
         </dd>
         <dt className="text-muted-foreground">CNIC / SSN</dt>
         <dd className="min-w-0">
-          <SensitiveValue
-            value={seller.idNumber || "—"}
-            kind="id"
-            label="CNIC / SSN"
-            target={`Seller ${seller.name}`}
-          />
+       {seller.idNumber || "—"}
         </dd>
         <dt className="text-muted-foreground">NTN</dt>
         <dd className="min-w-0">
-          <SensitiveValue
-            value={seller.ntnNumber || "—"}
-            kind="id"
-            label="NTN"
-            target={`Seller ${seller.name}`}
-          />
+     {seller.ntnNumber || "—"}
         </dd>
         <dt className="text-muted-foreground">Tier</dt>
         <dd>{sellerTierLabelMap[seller.tier]}</dd>
