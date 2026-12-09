@@ -69,6 +69,7 @@ export type SaveProductDto = SaveSeo & {
   // customs?: ProductCustoms | null;
   /** DRAFT = "Save draft" (publish: false); APPROVED = "Save & publish", live at once (publish: true). */
   // status: Extract<ProductStatus, "DRAFT" | "APPROVED">;
+    collectionIds?: string[];   // ← yeh nayi line
 };
 
 
@@ -125,6 +126,8 @@ metaDescription:string;
   rejectionReason?: string | null;
   slug?:string | null;
   publish:boolean;
+  collectionIds?:string[],
+  collections?:[]
 };
 
 export type ProductCounts = {
@@ -197,5 +200,43 @@ export type RejectProductResponse = {
     id: string;
     status: ProductStatus;
     rejectionReason?: string | null;
+  };
+};
+
+
+
+export type Collection = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  /** Storage key, not a full URL. */
+  image: string | null;
+  imageKey: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  market: string;
+  /** Set when a seller asked for this collection. */
+  requestedBySellerId: string | null;
+  productCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CollectionsQuery = {
+  page?: number;
+  limit?: number;
+  search?: string;
+};
+
+export type CollectionsResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data: {
+    data: Collection[];
+    meta: { page: number; limit: number; total: number };
   };
 };

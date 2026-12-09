@@ -10,6 +10,8 @@ export type SizeChart = {
   columns: string[];
   /** One value per column in every row. */
   rows: string[][];
+    createdAt?: string;
+  updatedAt?: string;
 };
 
 // export type CreateSizeChartDto = Omit<SizeChart, "id">;
@@ -22,4 +24,20 @@ export type CreateSizeChartResponse = {
   code: string;
   message: string;
   data?: SizeChart;
+};
+
+
+
+
+
+
+export type GetSizeChartsParams = {
+  brandId: string;
+};
+
+export type GetSizeChartsApiResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data: SizeChart[];
 };

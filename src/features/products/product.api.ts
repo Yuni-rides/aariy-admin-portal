@@ -2,7 +2,7 @@ import { http } from "@/shared/api/http";
 import { GetCategoriesResponse } from "../categories/categories.types";
 import { ApproveProductResponse, GetSellersApiResponse, GetSellersParams, Seller, SellerCounts } from "../sellers/sellers.types";
 import { mapApiSellerToUi } from "../sellers/seller.api";
-import { CreateProductResponse, getOneProductResponse, GetProductsResponse, ProductsFilter, RejectProductPayload, RejectProductResponse, SaveProductDto, UpdateProductDto } from "./products.types";
+import {  CollectionsQuery, CollectionsResponse, CreateProductResponse, getOneProductResponse, GetProductsResponse, ProductsFilter, RejectProductPayload, RejectProductResponse, SaveProductDto, UpdateProductDto } from "./products.types";
 
 
 export const ProductApi ={
@@ -59,14 +59,23 @@ editProduct: async (
   dto: UpdateProductDto,
   productId: string,
 ): Promise<CreateProductResponse> => {
-  console.log(dto);
-  const res = await http.patch<CreateProductResponse>(
-    `/admin/products/${productId}`,
-    dto,
-  );
-  return (res as any)?.data ?? res;
-},
+  console.log("Product id:", productId);
+  console.log("Edit Product dto:", JSON.stringify(dto, null, 2));
 
+  try {
+    const res = await http.patch<CreateProductResponse>(
+      `/admin/products/${productId}`,
+      dto,
+    );
+
+    console.log("Edit Product response:", res.data);
+    return res.data;
+  } catch (err: any) {
+    console.error("400 Error status:", err?.response?.status);
+    console.error("400 Error response body:", JSON.stringify(err?.response?.data, null, 2));
+    throw err;
+  }
+},
 
 getProducts: async (
     page = 1,
@@ -116,4 +125,12 @@ rejectProduct: async (
   );
   return ((res as any)?.data ?? res) as RejectProductResponse;
 },
+getCollections: async ({ page = 1, limit = 20, search }: CollectionsQuery = {}): Promise<CollectionsResponse> => {
+    const res = await http.get<CollectionsResponse>("admin/collections", {
+      params: { page, limit, search: search?.trim() || undefined },
+    });
+    return res.data;
+  },
 }
+
+

@@ -45,7 +45,7 @@ export type InviteStaffDto = {
 export type IssuedLink = {
   kind: SetupLinkKind;
   staffName: string;
-  link:string,
+  link?:string,
   email: string;
   url: string;
   expiresAt: string;

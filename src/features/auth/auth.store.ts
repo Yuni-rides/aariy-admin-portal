@@ -20,6 +20,8 @@ type AuthStore = {
   setPassword: (
     dto: SetPasswordDto,
   ) => Promise<{ success: boolean; message: string }>;
+    setTokens: (accessToken: string, refreshToken?: string | null) => void;   // ← yahan
+
 };
 
 export const useAuthStore = create<AuthStore>()(
@@ -30,7 +32,6 @@ export const useAuthStore = create<AuthStore>()(
       loading: false,
       error: null,
       refreshToken:null,
-
       login: async (dto) => {
         set({ loading: true, error: null });
 
@@ -77,16 +78,18 @@ export const useAuthStore = create<AuthStore>()(
             lastSignInAt: apiUser.lastSignInAt
           };
 
-          const token = res.data.accessToken;
+          const { accessToken, refreshToken } = res.data;
 
-          Cookies.set("token", token, {
+          Cookies.set("token", accessToken, {
             expires: 1, // 1 day
             sameSite: "lax",
           });
 
           set({
             user,
-            accessToken: token,
+            accessToken: accessToken,
+                        refreshToken: refreshToken ?? null, // ← this was missing
+
             loading: false,
           });
 
@@ -137,7 +140,7 @@ export const useAuthStore = create<AuthStore>()(
 
                  Cookies.remove("token");
           localStorage.removeItem("auth-storage");
-          set({ user: null, accessToken: null });
+          set({ user: null, accessToken: null,refreshToken: null  });
 
           window.location.href = "/login";
         } catch (error) {
@@ -161,13 +164,32 @@ export const useAuthStore = create<AuthStore>()(
           return { success: false, message };
         }
       },
+
+       setTokens: (accessToken, refreshToken) => {
+        Cookies.set("token", accessToken, { expires: 1, sameSite: "lax" });
+        set({ accessToken, ...(refreshToken ? { refreshToken } : {}) });
+      },
+
     }),
     {
       name: "auth-storage",
       partialize: (state) => ({
         user: state.user,
         accessToken: state.accessToken,
+                refreshToken: state.refreshToken, // ← this was missing
+
       }),
     },
+
+       
   ),
 );
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "auth-storage") useAuthStore.persist.rehydrate();
+  });
+}
+
+
+

@@ -1,9 +1,20 @@
 "use client";
 
+/**
+ * Add / edit / review a product.
+ *
+ * - No productId        → "Add product" (create)
+ * - productId           → "Edit product" (update)
+ * - productId + "view"  → read-only review with Approve / Reject
+ *
+ * Logic (validation, building the API body) lives in productForm.helpers.ts.
+ * This file is: load data → keep form state → render the screen.
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronRight, Trash2, X } from "lucide-react";
+import { Check, Trash2, X } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ReasonDialog } from "@/components/ui/ReasonDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
@@ -13,16 +24,13 @@ import { mediaApi } from "@/shared/api/media.api";
 import { AUTH_BYPASS } from "@/features/auth/auth.mock";
 import { useSellersStore } from "@/features/sellers/sellers.store";
 import type { Seller } from "@/features/sellers/sellers.types";
-import { SELLERS_MOCK } from "@/features/dashboard/dashboard.mock";
 import { useCategoriesStore } from "@/features/categories/categories.store";
 import { categoryApi } from "@/features/categories/categories.api";
-import type { CategoryField, CategoryNode } from "@/features/categories/categories.types";
+import type { CategoryField } from "@/features/categories/categories.types";
 import { findCategoryRecursive } from "@/features/categories/categories.helpers";
-import { CategoryPicker } from "@/features/categories/components/CategoryPicker";
 import { useSizeChartsStore } from "@/features/sizeCharts/sizeCharts.store";
 import { SizeChartDialog } from "@/features/sizeCharts/components/SizeChartDialog";
 import { useProductsStore } from "../products.store";
-import type { AttributeValue, ProductSizeChart, SaveProductDto, UpdateProductDto } from "../products.types";
 import {
   productStatusLabelMap,
   productStatusToneMap,
@@ -30,8 +38,6 @@ import {
   MAX_VARIANTS,
   META_DESCRIPTION_MAX,
   META_TITLE_MAX,
-  MIN_PUBLISH_IMAGES,
-  SKU_PATTERN,
   defaultMetaDescription,
   defaultMetaTitle,
   newVariantId,
@@ -42,6 +48,23 @@ import { ProductAttributesCard } from "./ProductAttributesCard";
 import { FormImage, ProductPhotosCard } from "./ProductPhotosCard";
 import { FieldError, FieldHint, FieldLabel, FormCard, cellSelectClass, ds, selectClass } from "./ProductFormParts";
 import { ProductCategoryField } from "./categoryPick";
+import {
+  EMPTY_FORM,
+  EMPTY_SIZE_CHART,
+  FieldGroups,
+  FormState,
+  FormVariant,
+  
+  buildCreateProductDto,
+  
+  buildUpdateProductDto,
+  emptyVariant,
+  getChecklist,
+  toFormImages,
+  toNumber,
+  validateForm,
+} from "../Product.logic";
+import { ProductCollectionsCard } from "./productFormCollectionSection";
 
 type ProductFormPageProps = {
   /** Present when editing or viewing an existing product. */
@@ -50,215 +73,147 @@ type ProductFormPageProps = {
   mode?: "edit" | "view";
 };
 
-/** Variant row as typed in the form (numbers stay strings until saving). */
-type FormVariant = {
-  id: string;
-  options: Record<string, string>;
-  size: string;
-  colour: string;
-  sku: string;
-  barcode: string;
-  price: string;
-  compareAtPrice: string;
-  stock: string;
-};
-
-type FormState = {
-  sellerId: string;
-  
-  name: string;
-  categoryId: string;
-  description: string;
-  material: string;
-  care: string;
-  dispatchMin: string;
-  dispatchMax: string;
-  attributes: Record<string, AttributeValue>;
-  variants: FormVariant[];
-  images: FormImage[];
-  sizeChartId: string;
-  // customs: { hsCode: string; fibreContent: string; countryOfOrigin: string; declaredValue: string };
-  metaTitle: string;
-  metaDescription: string;
-  productSizeChart:ProductSizeChart;
-  publish:boolean
-
-  
-};
-
-const emptyVariant = (): FormVariant => ({
-  id: "",
-  options: {},
-  size: "",
-  colour: "",
-  sku: "",
-  barcode: "",
-  price: "",
-  compareAtPrice: "",
-  stock: "",
-});
-
-const EMPTY: FormState = {
-  sellerId: "",
-  name: "",
-  categoryId: "",
-  description: "",
-  material: "",
-  care: "",
-  dispatchMin: "",
-  dispatchMax: "",
-  attributes: {},
-  variants: [emptyVariant()],
-  images: [],
-  sizeChartId: "",
-  // customs: { hsCode: "", fibreContent: "", countryOfOrigin: "PK", declaredValue: "" },
-  metaTitle: "",
-  metaDescription: "",
-  publish:false,
-  productSizeChart: {
-    id: "",
-    brandId: undefined,
-    name: "",
-    unit: "",
-    columns: [],
-    rows: [],
-    createdAt: undefined,
-    updatedAt: undefined
-  }
-};
-
-const toNumber = (v: string) => (v.trim() === "" ? NaN : Number(v));
-const isBlank = (v: AttributeValue | undefined) =>
-  v === undefined || v === "" || (Array.isArray(v) && v.length === 0) || (typeof v === "number" && Number.isNaN(v));
+/** A seller has one brand; older records keep it in a `brands` list. */
 const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
 
 export default function ProductFormPage({ productId, mode = "edit" }: ProductFormPageProps) {
+  // ═══════════════════════════════════════════════════════════
+  // 1. Mode
+  // ═══════════════════════════════════════════════════════════
   const router = useRouter();
   const isEdit = !!productId;
   const readOnly = mode === "view" && isEdit;
 
+  // ═══════════════════════════════════════════════════════════
+  // 2. Stores (data shared with other screens)
+  // ═══════════════════════════════════════════════════════════
   const { product, saving, getProductById, createProduct, updateProduct, approveProduct, rejectProduct } =
     useProductsStore();
-  const [rejectOpen, setRejectOpen] = useState(false);
   const { sellers: storeSellers, fetchSellers } = useSellersStore();
   const { categories, fetchCategories } = useCategoriesStore();
   const { charts, fetchCharts, createChart, saving: savingChart } = useSizeChartsStore();
 
-  const [form, setForm] = useState<FormState>(EMPTY);
+
+
+  /**
+   * The store keeps the last product opened. Only trust it when it is the one in the URL,
+   * otherwise "Add product" would show leftovers from the last edit.
+   */
+  const currentProduct = isEdit && product?.id === productId ? product : null;
+
+  // ═══════════════════════════════════════════════════════════
+  // 3. Local state (only this screen needs it)
+  // ═══════════════════════════════════════════════════════════
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<CategoryField[]>([]);
   const [loadingFields, setLoadingFields] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [chartDialogOpen, setChartDialogOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
 
+  // ═══════════════════════════════════════════════════════════
+  // 4. Load data
+  // ═══════════════════════════════════════════════════════════
+
+  // 4a. Sellers and categories, once.
   useEffect(() => {
     fetchSellers({ status: "APPROVED", page: 1, limit: 100 });
     fetchCategories();
-    fetchCharts();
-
+    
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
 
+
+  // 4b. The product being edited.
   useEffect(() => {
-  if (productId) {
-    getProductById(productId);
-  }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [productId]);
+    if (productId) getProductById(productId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId]);
 
-  // Load the product being edited into the form.
+  // 4c. When the product arrives, copy it into the form.
   useEffect(() => {
+    if (!currentProduct) return;
+    const p = currentProduct;
+    const variants: FormVariant[] = (p.variants ?? []).map((v) => ({
+      id: v.id || newVariantId(),
+      options: v.options ?? {},
+      size: v.size ?? "",
+      colour: v.color ?? "",
+      sku: v.sku ?? "",
+      barcode: v.barcode ?? "",
+      price: v.priceMinor ? String(v.priceMinor) : "",
+      compareAtPrice: v.compareAtMinor ? String(v.compareAtMinor) : "",
+      stock: v.stockOnHand != null ? String(v.stockOnHand) : "",
+    }));
 
-// console.log(product?.material);
-
-
-
-    if (!isEdit || !product || product.id !== productId) return;
     setForm({
-      sellerId: product.sellerId,
-      name: product.name,
-      categoryId: product.category.id ?? null,
-      description:product.description ??"", 
-      material: product.material ?? "",
-      care: product.care ?? "",
-      dispatchMin: product.dispatchMinDays?.toString() ?? "",
-      dispatchMax: product.dispatchMaxDays?.toString() ?? "",
-      attributes: product.attributes ?? {},
-      variants: product.variants.map((v) => ({
-        id: v.id ??"",
-        options: v.options ?? {},
-        size: v.size,
-        colour: v.color,
-        sku: v.sku,
-        barcode: v.barcode ?? "",
-        price: v.priceMinor ? String(v.priceMinor) : "",
-        compareAtPrice: v.compareAtMinor ? String(v.compareAtMinor) : "",
-        stock: String(v.stockOnHand ?? ""),
-
-        
-
-
-      })),
-images: Array.isArray(product.images)
-  ? [...product.images]
-      .sort((a: any, b: any) => (a?.position ?? 0) - (b?.position ?? 0))
-      .map((item: any, i: number) => {
-        if (typeof item === "string") {
-          return {
-            url: item,
-            key: Array.isArray(product.images)
-              ? product.images[i]
-              : undefined,
-          };
-        }
-        return {
-          url: typeof item?.url === "string" ? item.url : (item?.key ?? ""),
-          key: typeof item?.key === "string" ? item.key : undefined,
-        };
-      })
-      .filter((img) => Boolean(img.url))
-  : [],      productSizeChart: product.sizeChart ,
-      sizeChartId: product.sizeChart.id  ?? null,
-      publish:product.publish,
-
-      // customs: {
-      //   hsCode: product.customs?.hsCode ?? "",
-      //   fibreContent: product.customs?.fibreContent ?? "",
-      //   countryOfOrigin: product.customs?.countryOfOrigin ?? "PK",
-      //   declaredValue: product.customs?.declaredValue ? String(product.customs.declaredValue) : "",
-      // },
-      metaTitle: product.metaTitle ?? "",
-      
-      metaDescription: product.metaDescription ?? "",
-      
+      sellerId: p.sellerId,
+      name: p.name,
+      categoryId: p.category?.id ?? "",
+      description: p.description ?? "",
+      material: p.material ?? "",
+      care: p.care ?? "",
+      dispatchMin: p.dispatchMinDays?.toString() ?? "",
+      dispatchMax: p.dispatchMaxDays?.toString() ?? "",
+      attributes: p.attributes ?? {},
+      variants: variants.length ? variants : [emptyVariant()],
+      images: toFormImages(p.images),
+      sizeChartId: p.sizeChart?.id ?? "",
+      productSizeChart: p.sizeChart ?? EMPTY_SIZE_CHART,
+      metaTitle: p.metaTitle ?? "",
+      metaDescription: p.metaDescription ?? "",
+      collectionIds:
+        (p as any).collectionIds ??
+        (p as any).collections?.map((c: { id: string }) => c.id) ??
+        [],   // ← yeh teen lines nayi
     });
     setDirty(false);
-  }, [isEdit, product, productId]);
+  }, [currentProduct]);
 
-  // Approved sellers only (plus the product's own seller when editing).
-const sellers = useMemo(() => {
-  const sourceList = storeSellers?.length ? storeSellers : storeSellers;
-  return (sourceList ?? []).filter((s) => s.status === "APPROVED");
-}, [storeSellers, storeSellers]);
+  // ═══════════════════════════════════════════════════════════
+  // 5. Seller, brand and size charts
+  // ═══════════════════════════════════════════════════════════
+  const sellers = useMemo(() => (storeSellers ?? []).filter((s) => s.status === "APPROVED"), [storeSellers]);
   const seller = sellers.find((s) => s.id === form.sellerId);
-  const sellerName = seller?.name ?? (product?.sellerId === form.sellerId ? product?.sellerName : "") ?? "";
-  const brand = brandOf(seller);
-  const brandName = brand?.name ?? product?.name ?? sellerName;
-  /** Size charts belong to the brand; sellers without a brand record use the seller id. */
-  const brandKey = brand?.id ?? form.sellerId;
-  const brandCharts = charts.filter((c) => c.brandId === brandKey || c.id === form.sizeChartId);
-  const chosenChart = charts.find((c) => c.id === form.sizeChartId);
+  const sellerName = seller?.name ?? currentProduct?.sellerName ?? "";
 
+  const brand = brandOf(seller);
+  // In edit mode the seller may not be in the first 100, so fall back to the product's own brand.
+  // TODO: check which field the product API uses for the brand and keep only that one.
+  const brandId: string | null =
+    brand?.id ?? (currentProduct as any)?.brandId ?? (currentProduct as any)?.brand?.id ?? null;
+  const brandName: string = brand?.name ?? (currentProduct as any)?.brand?.name ?? sellerName;
+
+  // 5a. Load the brand's charts whenever the brand changes.
+  useEffect(() => {
+    if (brandId) fetchCharts(brandId);
+  }, [brandId, fetchCharts]);
+
+  // fetchCharts(brandId) already returns only this brand's charts, so no extra filtering here.
+  // The product's saved chart is added in case the list doesn't include it.
+  const brandCharts = useMemo(() => {
+    const list = [...charts];
+    const own = form.productSizeChart;
+    if (own?.id && !list.some((c) => c.id === own.id)) list.push(own as (typeof charts)[number]);
+    return list;
+  }, [charts, form.productSizeChart]);
+
+  const chosenChart = brandCharts.find((c) => c.id === form.sizeChartId);
+
+  // ═══════════════════════════════════════════════════════════
+  // 6. Category fields (they decide the attributes card and the variant columns)
+  // ═══════════════════════════════════════════════════════════
   const category = form.categoryId ? findCategoryRecursive(categories, form.categoryId) : undefined;
 
-  // Load the chosen category's fields (they drive Product details and the variant columns).
   useEffect(() => {
     if (!form.categoryId) {
       setFields([]);
       return;
     }
-    let active = true;
+    let active = true; // ignore the answer if the category changed before it came back
     setLoadingFields(true);
     categoryApi
       .getCategoryFields(form.categoryId)
@@ -273,14 +228,46 @@ const sellers = useMemo(() => {
     };
   }, [form.categoryId, categories]);
 
-  const detailFields = fields.filter((f) => !f.isVariant);
-  const variantFields = fields.filter((f) => f.isVariant);
+  const groups: FieldGroups = useMemo(
+    () => ({
+      detailFields: fields.filter((f) => !f.isVariant),
+      variantFields: fields.filter((f) => f.isVariant),
+    }),
+    [fields],
+  );
+  const { detailFields, variantFields } = groups;
+  // If the category already has a colour column, hide our own Colour column.
   const hasColourField = variantFields.some((f) => /colou?r/i.test(f.code) || /colou?r/i.test(f.name));
 
+  // ═══════════════════════════════════════════════════════════
+  // 7. Changing the form
+  // ═══════════════════════════════════════════════════════════
+  const clearError = (key: string) => setErrors(({ [key]: _, ...rest }) => rest);
+
+  /** Change one field, mark the form as unsaved, clear that field's error. */
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setDirty(true);
     setForm((f) => ({ ...f, [key]: value }));
-    setErrors(({ [key as string]: _, ...rest }) => rest);
+    clearError(key as string);
+  };
+
+  /** Charts belong to a brand, so a new seller means choosing a chart again. */
+  const changeSeller = (sellerId: string) => {
+    setDirty(true);
+    setForm((f) => ({ ...f, sellerId, sizeChartId: "", productSizeChart: EMPTY_SIZE_CHART }));
+    clearError("sellerId");
+  };
+
+  /** Attributes and variant options belong to the category, so start them fresh. */
+  const changeCategory = (categoryId: string) => {
+    setDirty(true);
+    setForm((f) => ({
+      ...f,
+      categoryId,
+      attributes: {},
+      variants: f.variants.map((v) => ({ ...v, options: {} })),
+    }));
+    clearError("categoryId");
   };
 
   const updateVariant = (id: string, changes: Partial<FormVariant>) => {
@@ -295,10 +282,13 @@ const sellers = useMemo(() => {
     updateVariant(v.id, { options, ...(isFirst ? { size: value } : {}) });
   };
 
+  // ═══════════════════════════════════════════════════════════
+  // 8. Photos
+  // ═══════════════════════════════════════════════════════════
   const addImages = async (files: File[]) => {
     setUploading(true);
     try {
-      // Upload in groups of 5 (the media API limit) and keep the order.
+      // The media API takes 5 files at a time; upload in groups and keep the order.
       const uploaded: FormImage[] = [];
       for (let i = 0; i < files.length; i += 5) {
         const batch = await mediaApi.uploadFiles(files.slice(i, i + 5), { purpose: "PRODUCT_IMAGE" });
@@ -319,90 +309,16 @@ const sellers = useMemo(() => {
     }
   };
 
-  // ── Validation ──────────────────────────────────────────────────────────
-  const priceOk = (v: FormVariant) => toNumber(v.price) > 0;
-  const requiredDetailsMissing =
-    !form.sellerId ||
-    !form.name.trim() ||
-    !form.categoryId ||
-    !form.description.trim() ||
-    form.dispatchMin === "" ||
-    form.dispatchMax === "" ||
-    detailFields.some((f) => f.isRequired && isBlank(form.attributes[f.code])) ||
-    form.variants.some(
-      (v) =>
-        !v.sku.trim() ||
-        v.stock === "" ||
-        (variantFields.length
-          ? variantFields.some((f) => f.isRequired !== false && !v.options[f.code]?.trim())
-          : !v.size.trim()),
-    );
-
-  const checklist = [
-    { label: `${MIN_PUBLISH_IMAGES} or more photos`, done: form.images.length >= MIN_PUBLISH_IMAGES },
-    { label: "Size chart chosen", done: !!form.sizeChartId },
-    { label: "A price on every variant", done: form.variants.length > 0 && form.variants.every(priceOk) },
-    { label: "Required details filled", done: !requiredDetailsMissing },
-  ];
+  // ═══════════════════════════════════════════════════════════
+  // 9. Save, approve, reject
+  // ═══════════════════════════════════════════════════════════
+  const checklist = getChecklist(form, groups);
   const readyToPublish = checklist.every((c) => c.done);
 
-  /** Format checks apply to drafts too; "publish" adds the required-field checks. */
-  const validate = (publish: boolean) => {
-    const e: Record<string, string> = {};
-    if (!form.sellerId) e.sellerId = "Choose a seller";
-    if (!form.name.trim()) e.name = "Product name is required";
-
-    const min = toNumber(form.dispatchMin);
-    const max = toNumber(form.dispatchMax);
-    const badDay = (n: number) => !Number.isInteger(n) || n < 0 || n > MAX_DISPATCH_DAYS;
-    if ((form.dispatchMin !== "" && badDay(min)) || (form.dispatchMax !== "" && badDay(max)))
-      e.dispatch = `Use whole days from 0 to ${MAX_DISPATCH_DAYS}`;
-    else if (form.dispatchMin !== "" && form.dispatchMax !== "" && max < min) e.dispatch = `"To" can't be less than "From"`;
-
-    if (form.variants.length > MAX_VARIANTS) e.variants = `Up to ${MAX_VARIANTS} variants`;
-    const skus = form.variants.map((v) => v.sku.trim().toLowerCase()).filter(Boolean);
-    if (form.variants.some((v) => v.sku.trim() && !SKU_PATTERN.test(v.sku.trim())))
-      e.variants = "SKU can only use letters, digits, . - and _";
-    else if (new Set(skus).size !== skus.length) e.variants = "Each SKU must be different";
-    else if (form.variants.some((v) => v.price !== "" && !(toNumber(v.price) > 0))) e.variants = "Price must be above 0";
-    else if (form.variants.some((v) => v.compareAtPrice !== "" && !(toNumber(v.compareAtPrice) > toNumber(v.price))))
-      e.variants = "Original price must be higher than the price";
-    else if (form.variants.some((v) => v.stock !== "" && !(Number.isInteger(toNumber(v.stock)) && toNumber(v.stock) >= 0)))
-      e.variants = "Stock must be a whole number, 0 or more";
-
-    // if (form.customs.hsCode && !/^\d{6,10}$/.test(form.customs.hsCode.trim())) e.hsCode = "HS code is 6 to 10 digits";
-    if (form.metaTitle.trim().length > META_TITLE_MAX) e.metaTitle = `Keep it to ${META_TITLE_MAX} characters`;
-    if (form.metaDescription.trim().length > META_DESCRIPTION_MAX)
-      e.metaDescription = `Keep it to ${META_DESCRIPTION_MAX} characters`;
-
-    if (publish) {
-      if (!form.categoryId) e.categoryId = "Choose a last-level category";
-      if (!form.description.trim()) e.description = "Description is required";
-      if (!e.dispatch && (form.dispatchMin === "" || form.dispatchMax === "")) e.dispatch = "Enter both days";
-      for (const f of detailFields) if (f.isRequired && isBlank(form.attributes[f.code])) e[`attr:${f.code}`] = "Required";
-      if (!e.variants && form.variants.length === 0) e.variants = "Add at least one variant";
-      if (!e.variants && form.variants.some((v) => !priceOk(v) || !v.sku.trim() || v.stock === ""))
-        e.variants = "Every variant needs a SKU, a price and stock";
-      if (!e.variants && requiredDetailsMissing && form.variants.some((v) => (variantFields.length ? false : !v.size.trim())))
-        e.variants = "Every variant needs a size";
-      if (!e.variants && variantFields.length && form.variants.some((v) => variantFields.some((f) => !v.options[f.code])))
-        e.variants = `Choose ${variantFields.map((f) => f.name.toLowerCase()).join(" and ")} for every variant`;
-      if (form.images.length < MIN_PUBLISH_IMAGES) e.images = `Add at least ${MIN_PUBLISH_IMAGES} photos to publish`;
-      if (!form.sizeChartId) e.sizeChartId = "Choose or create a size chart to publish";
-    }
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  };
-
   const save = async (publish: boolean) => {
-            console.log(form.categoryId)
-            console.log(form.description)
-
-    console.log(form.material.trim() )
-        console.log(form.care.trim() )
-        console.log(form.dispatchMax)
-
-    if (!validate(publish)) {
+    const problems = validateForm(form, groups, publish);
+    setErrors(problems);
+    if (Object.keys(problems).length) {
       toast({
         variant: "destructive",
         title: publish ? "Not ready to publish" : "Check the highlighted fields",
@@ -410,113 +326,16 @@ const sellers = useMemo(() => {
       });
       return;
     }
-    const num = (v: string) => (v.trim() === "" ? null : Number(v));
-    // const customs = form.customs;
-    // const hasCustoms = customs.hsCode || customs.fibreContent || customs.declaredValue;
 
-    const mappedVariants = form.variants.map((v) => ({
-  size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
-  color: v.colour.trim(),
-  options: variantFields.length ? v.options : undefined,
-  sku: v.sku.trim(),
-  barcode: v.barcode.trim() || undefined,
-  priceMinor: toNumber(v.price) || 0,
-  compareAtMinor: num(v.compareAtPrice),
-  stockOnHand: toNumber(v.stock) || 0,
-}));
-    const dto: SaveProductDto = {
-      // sellerId: form.sellerId,
-      brandId: brand?.id ?? null,
-      name: form.name.trim(),
-      categoryId: form.categoryId,
-      description: form.description.trim(),
-      material: form.material.trim() || undefined,
-      care: form.care.trim() || undefined,
-      dispatchMinDays: num(form.dispatchMin) ?? 0 ,
-      dispatchMaxDays: num(form.dispatchMax) ?? 0,
-      attributes: Object.fromEntries(
-        Object.entries(form.attributes).filter(([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code)),
-      ),
-      variants: mappedVariants,
-      // images: form.images.map((i) => i.url),
-      imageKeys: form.images.map((i) => i.key ?? ""),
-      
-      sizeChartId: form.sizeChartId || null,
-      // customs: hasCustoms
-      //   ? {
-      //       hsCode: customs.hsCode.trim() || undefined,
-      //       fibreContent: customs.fibreContent.trim() || undefined,
-      //       countryOfOrigin: customs.countryOfOrigin.trim().toUpperCase() || undefined,
-      //       declaredValue: num(customs.declaredValue),
-      //     }
-      //   : null,
-      metaTitle: form.metaTitle.trim() || undefined,
-      metaDescription: form.metaDescription.trim() || undefined,
-      publish: publish ,
-    };
+    const dto = buildCreateProductDto(form, groups, brandId, publish);
+        const updateDto = buildUpdateProductDto(form, groups, brandId);
 
+    const meta = { sellerName, categoryName: category?.name ?? currentProduct?.category?.name ?? "" };
+    const res = isEdit ? await updateProduct(productId!, updateDto, meta) : await createProduct(dto, meta);
 
-
-
-      const updateProductdto: UpdateProductDto = {
-      // sellerId: form.sellerId,
-      brandId: brand?.id ?? null,
-      name: form.name.trim(),
-      categoryId: form.categoryId,
-      description: form.description.trim(),
-      material: form.material.trim() || undefined,
-      care: form.care.trim() || undefined,
-      dispatchMinDays: num(form.dispatchMin) ?? 0 ,
-      dispatchMaxDays: num(form.dispatchMax) ?? 0,
-      attributes: Object.fromEntries(
-        Object.entries(form.attributes).filter(([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code)),
-      ),
-      variants: form.variants.map((v) => ({
-        // id: v.id ?? null,
-        size: variantFields.length ? v.options[variantFields[0].code] ?? "" : v.size.trim(),
-        color: v.colour.trim(),
-        options: variantFields.length ? v.options : undefined,
-        sku: v.sku.trim(),
-        barcode: v.barcode.trim() || undefined,
-        priceMinor: toNumber(v.price) || 0,
-        compareAtMinor: num(v.compareAtPrice),
-        stockOnHand: toNumber(v.stock) || 0,
-      })),
-      // images: form.images.map((i) => i.url),
-      imageKeys: form.images.map((i) => i.key ?? ""),
-      
-      sizeChartId: form.sizeChartId || null,
-      // customs: hasCustoms
-      //   ? {
-      //       hsCode: customs.hsCode.trim() || undefined,
-      //       fibreContent: customs.fibreContent.trim() || undefined,
-      //       countryOfOrigin: customs.countryOfOrigin.trim().toUpperCase() || undefined,
-      //       declaredValue: num(customs.declaredValue),
-      //     }
-      //   : null,
-      metaTitle: form.metaTitle.trim() || undefined,
-      metaDescription: form.metaDescription.trim() || undefined,
-      publish: publish ,
-    };
-    const meta = { sellerName, categoryName: category?.name ?? product?.category.name ?? "" };
-    const res = isEdit ? await updateProduct(productId!, dto, meta) : await createProduct(dto, meta);
     toast(res.success ? { title: res.message } : { variant: "destructive", title: "Couldn't save", description: res.message });
     if (res.success) router.push("/products");
   };
-
-  const slugPreview = isEdit && product ? product.slug : form.name.trim() ? productSlug(brandName, form.name) : "";
-  const metaTitleFallback = defaultMetaTitle(form.name, brandName);
-  const metaDescFallback = defaultMetaDescription(form.description);
-
-  const stockRows = form.variants
-    .map((v) => ({
-      qty: Number.isInteger(toNumber(v.stock)) ? toNumber(v.stock) : 0,
-      label: (variantFields.length ? v.options[variantFields[0].code] : v.size)?.trim() || "?",
-    }))
-    .filter((r) => r.qty > 0 || form.variants.length === 1);
-  const totalStock = stockRows.reduce((t, r) => t + r.qty, 0);
-
-  const currentProduct = product && product.id === productId ? product : null;
 
   // After a decision, go back to the list so the next product can be reviewed.
   const handleApprove = async () => {
@@ -532,12 +351,27 @@ const sellers = useMemo(() => {
     return res.success;
   };
 
+  // ═══════════════════════════════════════════════════════════
+  // 10. Values shown on screen
+  // ═══════════════════════════════════════════════════════════
+  const slugPreview = currentProduct?.slug ?? (form.name.trim() ? productSlug(brandName, form.name) : "");
+  const metaTitleFallback = defaultMetaTitle(form.name, brandName);
+  const metaDescFallback = defaultMetaDescription(form.description);
 
+  const stockRows = form.variants
+    .map((v) => ({
+      qty: Number.isInteger(toNumber(v.stock)) ? toNumber(v.stock) : 0,
+      label: (variantFields.length ? v.options[variantFields[0].code] : v.size)?.trim() || "?",
+    }))
+    .filter((r) => r.qty > 0 || form.variants.length === 1);
+  const totalStock = stockRows.reduce((t, r) => t + r.qty, 0);
 
-
+  // ═══════════════════════════════════════════════════════════
+  // 11. Screen
+  // ═══════════════════════════════════════════════════════════
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 text-[#1F1A17]">
-      {/* Header */}
+      {/* ── Header ───────────────────────────────────────── */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <Link href="/products" className="text-[13px] text-[#A9461F] no-underline hover:text-[#7E3216]">
@@ -550,6 +384,7 @@ const sellers = useMemo(() => {
               : "The product belongs to the seller’s brand and shows in their vendor portal."}
           </p>
         </div>
+
         {readOnly ? (
           <div className="flex flex-wrap items-center gap-2.5">
             {currentProduct && (
@@ -569,21 +404,21 @@ const sellers = useMemo(() => {
             )}
           </div>
         ) : (
-        <div className="flex flex-wrap items-center gap-2.5">
-          {dirty && <StatusBadge tone="warning">Not saved</StatusBadge>}
-          <button type="button" disabled={saving} className={cn(ds.btn, ds.ghost)} onClick={() => save(false)}>
-            Save draft
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            className={cn(ds.btn, ds.primary)}
-            title={readyToPublish ? undefined : "Some items in “Before publishing” are not done yet"}
-            onClick={() => save(true)}
-          >
-            {saving ? "Saving..." : "Save & publish"}
-          </button>
-        </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {dirty && <StatusBadge tone="warning">Not saved</StatusBadge>}
+            {/* <button type="button" disabled={saving} className={cn(ds.btn, ds.ghost)} onClick={() => save(false)}>
+              Save draft
+            </button> */}
+            <button
+              type="button"
+              disabled={saving}
+              className={cn(ds.btn, ds.primary)}
+              title={readyToPublish ? undefined : "Some items in “Before publishing” are not done yet"}
+              onClick={() => save(true)}
+            >
+              {saving ? "Saving..." : "Save & publish"}
+            </button>
+          </div>
         )}
       </div>
 
@@ -593,6 +428,7 @@ const sellers = useMemo(() => {
         </p>
       )}
 
+      {/* In review mode the whole form is disabled through this fieldset. */}
       <fieldset
         disabled={readOnly}
         className={cn(
@@ -601,23 +437,16 @@ const sellers = useMemo(() => {
             "[&_:disabled]:cursor-default [&_:disabled]:opacity-100 [&_input:disabled]:bg-[#FBF8F6] [&_input:disabled]:text-[#1F1A17] [&_textarea:disabled]:bg-[#FBF8F6] [&_textarea:disabled]:text-[#1F1A17]",
         )}
       >
-        {/* Main column */}
+        {/* ════════ Main column ════════ */}
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
+          {/* ── Seller and brand ─────────────────────────── */}
           <FormCard id="h-seller" title="Seller and brand">
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
               <div className="flex min-w-0 flex-col gap-1.5">
                 <FieldLabel htmlFor="p-seller" required>
                   Seller
                 </FieldLabel>
-                <Select
-                  value={form.sellerId}
-                  onValueChange={(v) => {
-                    update("sellerId", v);
-                    // Charts belong to a brand, so a new seller means choosing a chart again.
-                    setForm((f) => ({ ...f, sizeChartId: "" }));
-                  }}
-                  disabled={isEdit}
-                >
+                <Select value={form.sellerId} onValueChange={changeSeller} disabled={isEdit}>
                   <SelectTrigger id="p-seller" className={selectClass} aria-invalid={!!errors.sellerId}>
                     <SelectValue placeholder="Choose a seller" />
                   </SelectTrigger>
@@ -627,20 +456,22 @@ const sellers = useMemo(() => {
                         {s.name}
                       </SelectItem>
                     ))}
-                    {isEdit && product && !sellers.some((s) => s.id === product.sellerId) && (
-                      <SelectItem value={product.sellerId}>{product.sellerName}</SelectItem>
+                    {/* The product's own seller, if it isn't in the approved list */}
+                    {currentProduct && !sellers.some((s) => s.id === currentProduct.sellerId) && (
+                      <SelectItem value={currentProduct.sellerId}>{currentProduct.sellerName}</SelectItem>
                     )}
                   </SelectContent>
                 </Select>
                 <FieldError>{errors.sellerId}</FieldError>
                 <FieldHint>{isEdit ? "A product can't be moved to another seller." : "Approved, live sellers only."}</FieldHint>
               </div>
+
               <div className="flex min-w-0 flex-col gap-1.5">
                 <FieldLabel>Brand</FieldLabel>
                 <div className={ds.readOnly}>
                   {brand?.logoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={brand.logoUrl} alt="" className="h-[26px] w-[26px] flex-none rounded-md object-cover" />
+                    <img src={`${process.env.NEXT_PUBLIC_MEDIA_BASE_URL}${brand.logoUrl}`} alt="" className="h-[26px] w-[26px] flex-none rounded-md object-cover" />
                   ) : (
                     <span aria-hidden="true" className="h-[26px] w-[26px] flex-none rounded-md bg-[#E3D4CA]" />
                   )}
@@ -653,57 +484,35 @@ const sellers = useMemo(() => {
             </div>
           </FormCard>
 
+          {/* ── Details ──────────────────────────────────── */}
           <FormCard id="h-details" title="Details">
             <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-name" required>
                 Product name
               </FieldLabel>
-              <input id="p-name" className={ds.input} value={form.name} aria-invalid={!!errors.name} onChange={(e) => update("name", e.target.value)} />
+              <input
+                id="p-name"
+                className={ds.input}
+                value={form.name}
+                aria-invalid={!!errors.name}
+                onChange={(e) => update("name", e.target.value)}
+              />
               <FieldError>{errors.name}</FieldError>
             </div>
-            {/* <div className="flex flex-col gap-1.5">
+
+            <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-category" required>
                 Category (last level)
               </FieldLabel>
-       <CategoryPicker
-  id="p-category"
-  categories={categories}
-  value={form.categoryId}
-  onChange={(v) => {
-    update("categoryId", v);
-    setForm((f) => ({
-      ...f,
-      attributes: {},
-      variants: f.variants.map((x) => ({ ...x, options: {} })),
-    }));
-  }}
-  error={errors.categoryId}
-/>
+              <ProductCategoryField
+                categories={categories}
+                value={form.categoryId}
+                error={errors.categoryId}
+                onSelectCategory={changeCategory}
+              />
               <FieldHint>Only categories without sub-categories can be picked. Picking one loads its fields below.</FieldHint>
-            </div> */}
+            </div>
 
-    <div className="flex flex-col gap-1.5">
-  <FieldLabel htmlFor="p-category" required>
-    Category (last level)
-  </FieldLabel>
- <ProductCategoryField
-  categories={categories}
-  value={form.categoryId}
-  error={errors.categoryId}
-  onSelectCategory={(v) => {
-    update("categoryId", v);
-    // Fields belong to the category; start fresh.
-    setForm((f) => ({
-      ...f,
-      attributes: {},
-      variants: f.variants.map((x) => ({ ...x, options: {} })),
-    }));
-  }}
-/>
-  <FieldHint>
-    Only categories without sub-categories can be picked. Picking one loads its fields below.
-  </FieldHint>
-</div>
             <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-desc" required>
                 Description
@@ -717,6 +526,7 @@ const sellers = useMemo(() => {
               />
               <FieldError>{errors.description}</FieldError>
             </div>
+
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
               <div className="flex min-w-0 flex-col gap-1.5">
                 <FieldLabel htmlFor="p-material">Material</FieldLabel>
@@ -733,6 +543,7 @@ const sellers = useMemo(() => {
                 />
               </div>
             </div>
+
             <div className="flex flex-col gap-1.5" role="group" aria-labelledby="p-disp">
               <FieldLabel id="p-disp" required>
                 Dispatch time (days)
@@ -760,7 +571,7 @@ const sellers = useMemo(() => {
                       aria-invalid={!!errors.dispatch}
                       onChange={(e) => {
                         update(key, e.target.value);
-                        setErrors(({ dispatch: _, ...rest }) => rest);
+                        clearError("dispatch");
                       }}
                     />
                   </div>
@@ -771,11 +582,13 @@ const sellers = useMemo(() => {
             </div>
           </FormCard>
 
+          {/* ── Category attributes ──────────────────────── */}
           {form.categoryId && (loadingFields || detailFields.length > 0) && (
             <ProductAttributesCard
               fields={detailFields}
               values={form.attributes}
               loading={loadingFields}
+              // errors are stored as "attr:fabric"; the card wants just "fabric"
               errors={Object.fromEntries(
                 Object.entries(errors)
                   .filter(([k]) => k.startsWith("attr:"))
@@ -789,12 +602,12 @@ const sellers = useMemo(() => {
                   else attributes[code] = value;
                   return { ...f, attributes };
                 });
-                setErrors(({ [`attr:${code}`]: _, ...rest }) => rest);
+                clearError(`attr:${code}`);
               }}
             />
           )}
 
-          {/* Variants */}
+          {/* ── Variants ─────────────────────────────────── */}
           <FormCard
             id="h-var"
             title="Variants"
@@ -850,6 +663,7 @@ const sellers = useMemo(() => {
                     const row = i + 1;
                     return (
                       <tr key={v.id}>
+                        {/* Size column(s): from the category, or a plain Size box */}
                         {variantFields.length ? (
                           variantFields.map((f) => (
                             <td key={f.id} className={tdClass}>
@@ -878,16 +692,31 @@ const sellers = useMemo(() => {
                           ))
                         ) : (
                           <td className={tdClass}>
-                            <input aria-label={`Size, row ${row}`} className={cn(ds.cellInput, "min-w-[80px]")} value={v.size} onChange={(e) => updateVariant(v.id, { size: e.target.value })} />
+                            <input
+                              aria-label={`Size, row ${row}`}
+                              className={cn(ds.cellInput, "min-w-[80px]")}
+                              value={v.size}
+                              onChange={(e) => updateVariant(v.id, { size: e.target.value })}
+                            />
                           </td>
                         )}
                         {!hasColourField && (
                           <td className={tdClass}>
-                            <input aria-label={`Colour, row ${row}`} className={cn(ds.cellInput, "min-w-[90px]")} value={v.colour} onChange={(e) => updateVariant(v.id, { colour: e.target.value })} />
+                            <input
+                              aria-label={`Colour, row ${row}`}
+                              className={cn(ds.cellInput, "min-w-[90px]")}
+                              value={v.colour}
+                              onChange={(e) => updateVariant(v.id, { colour: e.target.value })}
+                            />
                           </td>
                         )}
                         <td className={tdClass}>
-                          <input aria-label={`SKU, row ${row}`} className={cn(ds.cellInput, "min-w-[120px]")} value={v.sku} onChange={(e) => updateVariant(v.id, { sku: e.target.value })} />
+                          <input
+                            aria-label={`SKU, row ${row}`}
+                            className={cn(ds.cellInput, "min-w-[120px]")}
+                            value={v.sku}
+                            onChange={(e) => updateVariant(v.id, { sku: e.target.value })}
+                          />
                         </td>
                         <td className={tdClass}>
                           <input
@@ -902,7 +731,15 @@ const sellers = useMemo(() => {
                           />
                         </td>
                         <td className={tdClass}>
-                          <input aria-label={`Price, row ${row}`} type="number" min={1} inputMode="numeric" className={cn(ds.cellInput, "min-w-[100px]")} value={v.price} onChange={(e) => updateVariant(v.id, { price: e.target.value })} />
+                          <input
+                            aria-label={`Price, row ${row}`}
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            className={cn(ds.cellInput, "min-w-[100px]")}
+                            value={v.price}
+                            onChange={(e) => updateVariant(v.id, { price: e.target.value })}
+                          />
                         </td>
                         <td className={tdClass}>
                           <input
@@ -917,7 +754,13 @@ const sellers = useMemo(() => {
                           />
                         </td>
                         <td className={tdClass}>
-                          <input aria-label={`Barcode, row ${row}`} placeholder="Optional" className={cn(ds.cellInput, "min-w-[110px]")} value={v.barcode} onChange={(e) => updateVariant(v.id, { barcode: e.target.value })} />
+                          <input
+                            aria-label={`Barcode, row ${row}`}
+                            placeholder="Optional"
+                            className={cn(ds.cellInput, "min-w-[110px]")}
+                            value={v.barcode}
+                            onChange={(e) => updateVariant(v.id, { barcode: e.target.value })}
+                          />
                         </td>
                         <td className={tdClass}>
                           <button
@@ -937,6 +780,7 @@ const sellers = useMemo(() => {
               </table>
             </div>
             <FieldError>{errors.variants}</FieldError>
+
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 rounded-lg border border-[#D6E6F4] bg-[#F5F9FD] px-3.5 py-3 text-[13px] leading-normal text-[#24425E]">
               <span>
                 <b className="text-[15px]">
@@ -947,6 +791,7 @@ const sellers = useMemo(() => {
               <span>Stock is kept per size. 0 means that size shows &ldquo;Out of stock&rdquo; on the storefront.</span>
               <span>To change stock later, use the Inventory screen; it doesn&apos;t need a review.</span>
             </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
@@ -960,62 +805,14 @@ const sellers = useMemo(() => {
             </div>
           </FormCard>
 
-          {/* Customs */}
-          <details className={cn(ds.card, "group gap-0")}>
-            <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-              <span className="flex flex-col gap-1">
-                <span className="text-base font-semibold">Customs, for selling abroad</span>
-                <span className={ds.sub}>Needed only before the product can ship to the US.</span>
-              </span>
-              <span className="text-[13px] font-semibold text-[#A9461F]">
-                <span className="group-open:hidden">Show</span>
-                <span className="hidden group-open:inline">Hide</span>
-              </span>
-            </summary>
-            {/* <div className="grid gap-4 pt-[18px] [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <FieldLabel htmlFor="p-hs">HS code</FieldLabel>
-                <input
-                  id="p-hs"
-                  inputMode="numeric"
-                  placeholder="6 to 10 digits"
-                  className={ds.input}
-                  value={form.customs.hsCode}
-                  aria-invalid={!!errors.hsCode}
-                  onChange={(e) => update("customs", { ...form.customs, hsCode: e.target.value })}
-                />
-                <FieldError>{errors.hsCode}</FieldError>
-              </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <FieldLabel htmlFor="p-fibre">Fibre content</FieldLabel>
-                <input id="p-fibre" placeholder="100% silk" className={ds.input} value={form.customs.fibreContent} onChange={(e) => update("customs", { ...form.customs, fibreContent: e.target.value })} />
-              </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <FieldLabel htmlFor="p-origin">Country of origin</FieldLabel>
-                <input
-                  id="p-origin"
-                  maxLength={2}
-                  placeholder="PK"
-                  className={cn(ds.input, "uppercase")}
-                  value={form.customs.countryOfOrigin}
-                  onChange={(e) => update("customs", { ...form.customs, countryOfOrigin: e.target.value.toUpperCase() })}
-                />
-              </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <FieldLabel htmlFor="p-declared">Declared value (Rs)</FieldLabel>
-                <input id="p-declared" type="number" min={0} inputMode="numeric" className={ds.input} value={form.customs.declaredValue} onChange={(e) => update("customs", { ...form.customs, declaredValue: e.target.value })} />
-              </div>
-           </div> */}
-          </details>
-
-          {/* SEO */}
+          {/* ── SEO ──────────────────────────────────────── */}
           <FormCard
             id="h-seo"
             title="Search engine listing"
             description="How the product looks on Google and when its link is shared. Leave empty to use the product name and description."
           >
             <SeoPreview
-              slug={slugPreview ??""}
+              slug={slugPreview}
               title={form.metaTitle.trim() || metaTitleFallback}
               description={form.metaDescription.trim() || metaDescFallback}
             />
@@ -1049,8 +846,9 @@ const sellers = useMemo(() => {
           </FormCard>
         </div>
 
-        {/* Side column */}
+        {/* ════════ Side column ════════ */}
         <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-6">
+          {/* ── Photos ───────────────────────────────────── */}
           <ProductPhotosCard
             images={form.images}
             uploading={uploading}
@@ -1060,12 +858,25 @@ const sellers = useMemo(() => {
             onChange={(images) => update("images", images)}
           />
 
+
+           {/* ── Collections ──────────────────────────────── */}
+      <ProductCollectionsCard
+  collections={product?.collections ?? []}
+  value={form.collectionIds}
+  readOnly={readOnly}
+  error={errors.collectionIds}
+  onChange={(ids) => update("collectionIds", ids)}
+/>
+
+          {/* ── Size chart ───────────────────────────────── */}
           <FormCard id="h-sc" title="Size chart" description="Charts belong to the brand and are shared by its products. Needed to publish.">
             <div className="flex flex-col gap-1.5">
               <FieldLabel htmlFor="p-chart">Choose a chart</FieldLabel>
               <Select value={form.sizeChartId} onValueChange={(v) => update("sizeChartId", v)} disabled={!form.sellerId}>
                 <SelectTrigger id="p-chart" className={selectClass} aria-invalid={!!errors.sizeChartId}>
-                  <SelectValue placeholder={!form.sellerId ? "Choose a seller first" : brandCharts.length ? "Choose a chart" : "No charts yet"} />
+                  <SelectValue
+                    placeholder={!form.sellerId ? "Choose a seller first" : brandCharts.length ? "Choose a chart" : "No charts yet"}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {brandCharts.map((c) => (
@@ -1077,7 +888,9 @@ const sellers = useMemo(() => {
               </Select>
               <FieldError>{errors.sizeChartId}</FieldError>
             </div>
-            {chosenChart && (
+
+            {/* Preview of the chosen chart */}
+            {chosenChart && chosenChart.columns?.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse rounded-lg bg-[#FBF8F6] text-[13px]">
                   <thead>
@@ -1103,13 +916,21 @@ const sellers = useMemo(() => {
                 </table>
               </div>
             )}
+
             {!readOnly && (
-              <button type="button" disabled={!form.sellerId} className={cn(ds.btn, ds.soft)} onClick={() => setChartDialogOpen(true)}>
+              <button
+                type="button"
+                disabled={!brandId}
+                title={!brandId ? "Choose a seller with a brand first" : undefined}
+                className={cn(ds.btn, ds.soft)}
+                onClick={() => setChartDialogOpen(true)}
+              >
                 + New size chart
               </button>
             )}
           </FormCard>
 
+          {/* ── Checklist ────────────────────────────────── */}
           <FormCard id="h-check" title={readOnly ? "Review checklist" : "Before publishing"}>
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">
               {checklist.map((c) => (
@@ -1124,14 +945,15 @@ const sellers = useMemo(() => {
               ))}
             </ul>
             {!readOnly && (
-            <FieldHint>
-              Save draft works any time. Save &amp; publish puts the product live at once; the seller must be approved and the brand active.
-            </FieldHint>
+              <FieldHint>
+                Save draft works any time. Save &amp; publish puts the product live at once; the seller must be approved and the brand active.
+              </FieldHint>
             )}
           </FormCard>
         </aside>
       </fieldset>
 
+      {/* ── Dialogs ──────────────────────────────────────── */}
       <ReasonDialog
         open={rejectOpen}
         title={`Reject ${form.name || "product"}`}
@@ -1145,7 +967,7 @@ const sellers = useMemo(() => {
 
       <SizeChartDialog
         open={chartDialogOpen}
-        brandId={brandKey}
+        brandId={brandId ?? ""}
         brandName={brandName || "this brand"}
         saving={savingChart}
         onClose={() => setChartDialogOpen(false)}
@@ -1160,6 +982,10 @@ const sellers = useMemo(() => {
     </div>
   );
 }
+
+// ─────────────────────────────────────────────────────────────
+// Small pieces used only on this page
+// ─────────────────────────────────────────────────────────────
 
 const thClass = "whitespace-nowrap pb-2 pr-2 text-left align-bottom text-xs font-semibold text-[#6B5E57]";
 const tdClass = "py-1.5 pr-2 align-middle";
@@ -1202,7 +1028,14 @@ function CountedField({ id, label, max, value, placeholder, error, hint, multili
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
-        <input id={id} className={ds.input} value={value} placeholder={placeholder} aria-invalid={over || !!error} onChange={(e) => onChange(e.target.value)} />
+        <input
+          id={id}
+          className={ds.input}
+          value={value}
+          placeholder={placeholder}
+          aria-invalid={over || !!error}
+          onChange={(e) => onChange(e.target.value)}
+        />
       )}
       <FieldError>{error}</FieldError>
       {hint && <FieldHint>{hint}</FieldHint>}

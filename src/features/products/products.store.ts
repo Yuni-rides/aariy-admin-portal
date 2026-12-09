@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import {
+  Collection,
+  CollectionsQuery,
   Product,
   ProductCounts,
   ProductsFilter,
@@ -13,6 +15,7 @@ import {
   productSlug,
 } from "./products.helpers";
 import { ProductApi } from "./product.api";
+import { collectionsApi } from "../collections/collections.api";
 
 type Result = { success: boolean; message: string };
 
@@ -43,6 +46,14 @@ type ProductsStore = {
   limit: number;
   counts: ProductCounts;
   product: Product | null;
+
+
+    // collections: Collection[];
+    // collectionLoading:boolean;
+    // collectionError :string | null;
+    // collectionTotal:number;
+
+  // fetchCollections: (query?: CollectionsQuery) => Promise<void>;
 
   fetchProducts: (
     page?: number,
@@ -174,6 +185,12 @@ export const useProductsStore = create<ProductsStore>((set, get) => {
     limit: DEFAULT_LIMIT,
     counts: EMPTY_COUNTS,
     product: null,
+
+    //   collections: [],
+    //   collectionLoading:false,
+    //       collectionError : null,
+    // collectionTotal:0,
+
 
     fetchProducts: async (page = 1, limit = DEFAULT_LIMIT, filter, search) => {
       lastFilter = filter;
@@ -470,5 +487,21 @@ getProductById: async (id) => {
     return { success: false, message };
   }
 },
+
+
+
+// fetchCollections: async (query) => {
+//     set({ collectionLoading: true, collectionError: null });
+//     try {
+//       const res = await ProductApi.getCollections(query);
+//       set({
+//         collections: res.data.data ?? [],
+//         collectionTotal: res.data.meta?.total ?? 0,
+//         collectionLoading: false,
+//       });
+//     } catch (e: any) {
+//       set({ error: e?.response?.data?.message ?? "Couldn't load collections", loading: false });
+//     }
+//   },
   };
 });

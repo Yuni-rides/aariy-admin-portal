@@ -104,11 +104,7 @@ const attachRefreshInterceptor = (instance: AxiosInstance) => {
           const { accessToken, refreshToken } = res.data.data;
 
           // Zustand store mein naya accessToken aur rotated refreshToken dono update karein
-          useAuthStore.setState({
-            accessToken,
-            ...(refreshToken ? { refreshToken } : {}),
-          });
-
+       useAuthStore.getState().setTokens(accessToken, refreshToken);
           // Queue mein ruki hui saari requests ko naya token de kar chala dein
           processQueue(null, accessToken);
 
@@ -118,16 +114,20 @@ const attachRefreshInterceptor = (instance: AxiosInstance) => {
           }
           return instance(originalRequest);
         } catch (refreshError) {
+          const s = JSON.parse(localStorage.getItem("auth-storage") ?? "{}")?.state ?? {};
+console.log({ access: s.accessToken?.length, refresh: s.refreshToken?.length, same: s.accessToken === s.refreshToken });
           processQueue(refreshError, null);
 
-          if (typeof window !== "undefined") {
-            useAuthStore.setState({
-              accessToken: null,
-              refreshToken: null,
-            });
-            window.location.href = "/login";
-          }
-          return Promise.reject(refreshError);
+  // Only a rejected refresh token means the session is over.
+  // Network errors and 5xx keep the user signed in; the next request can try again.
+  const status = (refreshError as AxiosError)?.response?.status;
+  const sessionOver = status === 401 || status === 403;
+
+  if (sessionOver && typeof window !== "undefined") {
+    useAuthStore.setState({ accessToken: null, refreshToken: null });
+    window.location.href = "/login";
+  }
+  return Promise.reject(refreshError);
         } finally {
           isRefreshing = false;
         }
