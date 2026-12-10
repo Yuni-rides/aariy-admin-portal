@@ -9,7 +9,7 @@ type SizeChartsStore = {
   loading: boolean;
   saving: boolean;
   charts: SizeChart[];
-  fetchCharts: () => Promise<void>;
+  fetchCharts: (brandId? :string) => Promise<void>;
   createChart: (dto: CreateSizeChartDto) => Promise<Result & { chart?: SizeChart }>;
 };
 
@@ -37,11 +37,27 @@ export const useSizeChartsStore = create<SizeChartsStore>((set, get) => {
     saving: false,
     charts: [],
 
-    fetchCharts: async () => {
-      set({ loading: true });
-      // TODO(api): const res = await sizeChartsApi.getSizeCharts({ brandId }); — GET /admin/size-charts?brandId=…
-      set({ charts: source(), loading: false });
-    },
+  fetchCharts: async (brandId?: string) => {
+  const targetBrandId = brandId ?? null;
+  if (!targetBrandId) {
+    set({ charts: [], loading: false });
+    return;
+  }
+
+  set({ loading: true });
+  try {
+
+
+    const res = await sizeChartsApi.getSizeCharts({ brandId:targetBrandId});
+
+
+    console.log(res?.data)
+    const list = Array.isArray(res?.data) ? res.data : [];
+    set({ charts: list, loading: false });
+  } catch {
+    set({ charts: [], loading: false });
+  }
+},
 
 createChart: async (dto) => {
   const clean: CreateSizeChartDto = {

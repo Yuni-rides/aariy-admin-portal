@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/hooks/useToast";
@@ -14,8 +14,50 @@ import { HomeBannerTab } from "./HomeBannerTab";
 import { PagesTab } from "./PagesTab";
 import { PoliciesForm } from "./PoliciesForm";
 import { StoreInfoForm } from "./StoreInfoForm";
+import { Seller } from "@/features/sellers/sellers.types";
 
 type Result = { success: boolean; message: string };
+export type FormState = {
+  title: string;
+  subtitle: string;
+  imageKey: string;
+  mobileImageKey: string;
+  linkType: string;
+  brandId: string;
+  productIds: string[];
+  categoryId: string;
+  collectionId: string;
+  productId: string;
+  saleId: string;
+  url: string;
+  ctaLabel: string;
+  sortOrder: string;
+  isActive: boolean;
+  startsAt: string;
+  endsAt: string;
+  market: string;
+};
+
+export const EMPTY_FORM: FormState = {
+  title: "",
+  subtitle: "",
+  imageKey: "",
+  mobileImageKey: "",
+  linkType: "",
+  brandId: "",
+  productIds: [],
+  categoryId: "",
+  collectionId: "",
+  productId: "",
+  saleId: "",
+  url: "",
+  ctaLabel: "",
+  sortOrder: "1",
+  isActive: true,
+  startsAt: "",
+  endsAt: "",
+  market: "PK",
+};
 
 export default function SettingsPage() {
   const {
@@ -36,11 +78,16 @@ export default function SettingsPage() {
     saveHomeBanner,
   } = useSettingsStore();
   // const { allSellers, fetchSellers } = useSellersStore();
-    const { sellers: allSellers, fetchSellers } = useSellersStore();
+    const [form, setForm] = useState<FormState>(EMPTY_FORM);
+
+
 
   const { allProducts, fetchProducts } = useProductsStore();
   const [tab, setTab] = useState<SettingsTab>("PAGES");
 
+
+  const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
+  
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
@@ -48,9 +95,8 @@ export default function SettingsPage() {
   // The banner tab needs brands and their products.
   useEffect(() => {
     if (tab !== "HOME_BANNER") return;
-    fetchSellers();
     if (!allProducts.length) fetchProducts();
-  }, [tab, fetchSellers, fetchProducts, allProducts.length]);
+  }, [tab, , fetchProducts, allProducts.length]);
 
   const notify = <T extends Result>(res: T) => {
     toast(
@@ -114,7 +160,7 @@ export default function SettingsPage() {
         <HomeBannerTab
           banner={homeBanner}
           stamp={stamps?.homeBanner}
-          sellers={allSellers}
+        
           products={allProducts}
           saving={saving}
           onSave={async (b) => notify(await saveHomeBanner(b))}

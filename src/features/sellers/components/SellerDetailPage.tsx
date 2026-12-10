@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/Table";
 import { SensitiveValue } from "@/components/SensitiveValue";
 import { toast } from "@/hooks/useToast";
-import { formatPKR } from "@/lib/format";
+import { formatPKR, toMediaUrl } from "@/lib/format";
 import { useOrdersStore } from "@/features/orders/orders.store";
 import { ORDERS_MOCK } from "@/features/orders/orders.mock";
 import {
@@ -122,11 +122,11 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
         <div className="flex items-center gap-4">
           {seller.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={seller.logoUrl}
-              alt=""
-              className="h-14 w-14 rounded-2xl border object-cover"
-            />
+        <img
+    src={toMediaUrl(process.env.NEXT_PUBLIC_MEDIA_BASE_URL, seller.logoUrl)}
+    alt={seller.name ? `${seller.name} logo` : "Seller logo"}
+    className="h-14 w-14 rounded-2xl border object-cover"
+  />
           ) : (
             <span className="grid h-14 w-14 place-items-center rounded-2xl bg-accent text-xl font-semibold text-primary">
               {seller.name.slice(0, 1)}
@@ -370,39 +370,19 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
               <dt className="text-muted-foreground">Email</dt>
               <dd className="min-w-0">
-                <SensitiveValue
-                  value={seller.contactEmail || "—"}
-                  kind="email"
-                  label="seller email"
-                  target={target}
-                />
+             {seller.contactEmail || "—"}
               </dd>
               <dt className="text-muted-foreground">Phone</dt>
               <dd className="min-w-0">
-                <SensitiveValue
-                  value={seller.contactPhone || "—"}
-                  kind="phone"
-                  label="seller phone"
-                  target={target}
-                />
+             {seller.contactPhone || "—"}
               </dd>
               <dt className="text-muted-foreground">CNIC / SSN</dt>
               <dd className="min-w-0">
-                <SensitiveValue
-                  value={seller.idNumber || "—"}
-                  kind="id"
-                  label="CNIC / SSN"
-                  target={target}
-                />
+             {seller.idNumber || "—"}
               </dd>
               <dt className="text-muted-foreground">NTN</dt>
               <dd className="min-w-0">
-                <SensitiveValue
-                  value={seller.ntnNumber || "—"}
-                  kind="id"
-                  label="NTN"
-                  target={target}
-                />
+             {seller.ntnNumber || "—"}
               </dd>
               <dt className="text-muted-foreground">Address</dt>
               <dd>{seller.businessAddress || "—"}</dd>

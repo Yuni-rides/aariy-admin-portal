@@ -115,7 +115,7 @@ export default function StaffPage() {
     if (res.success && res.link) setIssued(res.link);
   };
 
-  const withoutMfa = staff.filter((m) => m.status === "ACTIVE" && !m.mfaEnabled);
+  const withoutMfa = staff.filter((m) => m.status === "ACTIVE" && !m.twoStepEnabled);
 
   const sorted = useMemo(() => {
     // Super admin first, then roles in the order Roles & Permissions lists them.
@@ -229,8 +229,7 @@ export default function StaffPage() {
             ) : (
               sorted.map((m) => {
                 const me = isCurrentUser(m);
-                const expired = m.status === "PENDING" && isLinkExpired(m);
-                return (
+const expired = m.status === "PENDING" && Boolean(m.setupLinkExpired);                return (
                   <TableRow key={m.id} className={m.status === "DEACTIVATED" ? "text-muted-foreground" : undefined}>
                     <TableCell>
                       <p className="font-medium">
@@ -242,8 +241,8 @@ export default function StaffPage() {
                       )}
                       <p className="text-xs text-muted-foreground">{m.email}</p>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{roleName(roles, m.role)}</TableCell>
-                    <TableCell className="max-w-[240px] text-[13px]">{permissionSummary(m.role)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{m.roleName ?? m.role}</TableCell>
+                    <TableCell className="max-w-[240px] text-[13px]">{m.permissionsSummary ?? "—"}</TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start gap-1">
                         <StatusBadge tone={staffStatusToneMap[m.status]}>{staffStatusLabelMap[m.status]}</StatusBadge>
@@ -253,11 +252,10 @@ export default function StaffPage() {
                     <TableCell>
                       {m.status === "DEACTIVATED" ? (
                         <span className="text-muted-foreground">—</span>
-                      ) : m.mfaEnabled ? (
+                      ) : m.twoStepEnabled ? (
                         <StatusBadge tone="success">On</StatusBadge>
                       ) : (
-                        <StatusBadge tone="danger">{m.status === "PENDING" ? "Set up on first sign-in" : "Off"}</StatusBadge>
-                      )}
+<StatusBadge tone="danger">{m.status === "PENDING" ? "Set up on first sign-in" : "Off"}</StatusBadge>                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{formatLastLogin(m.lastLoginAt)}</TableCell>
                     <TableCell>

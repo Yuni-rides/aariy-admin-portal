@@ -25,6 +25,8 @@ export const collectionsApi = {
     const res = await http.get<ApiResponse<{ data: Collection[]; meta: PageMeta }>>(
       `/admin/collections?${query({ ...f, search: f.search?.trim() })}`,
     );
+
+    console.log("[Get Collections]",res.data)
     return res.data;
   },
 

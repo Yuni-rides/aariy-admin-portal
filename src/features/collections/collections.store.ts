@@ -79,7 +79,7 @@ export const useCollectionsStore = create<CollectionsStore>((set, get) => ({
   fetchCollections: async (filter) => {
     set({ loading: true });
     try {
-      const { data, meta } = AUTH_BYPASS ? mockListCollections(filter) : (await collectionsApi.list(filter)).data;
+      const { data, meta } =  (await collectionsApi.list(filter)).data;
       set({ collections: data ?? [], meta, loading: false });
     } catch (e) {
       set({ loading: false });
