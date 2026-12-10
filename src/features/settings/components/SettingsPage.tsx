@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/hooks/useToast";
@@ -8,56 +8,12 @@ import { cn } from "@/lib/utils";
 import { useSettingsStore } from "../settings.store";
 import { SettingsTab } from "../settings.types";
 import { SETTINGS_TABS } from "../settings.helpers";
-import { useProductsStore } from "@/features/products/products.store";
-import { useSellersStore } from "@/features/sellers/sellers.store";
 import { HomeBannerTab } from "./HomeBannerTab";
 import { PagesTab } from "./PagesTab";
 import { PoliciesForm } from "./PoliciesForm";
 import { StoreInfoForm } from "./StoreInfoForm";
-import { Seller } from "@/features/sellers/sellers.types";
 
 type Result = { success: boolean; message: string };
-export type FormState = {
-  title: string;
-  subtitle: string;
-  imageKey: string;
-  mobileImageKey: string;
-  linkType: string;
-  brandId: string;
-  productIds: string[];
-  categoryId: string;
-  collectionId: string;
-  productId: string;
-  saleId: string;
-  url: string;
-  ctaLabel: string;
-  sortOrder: string;
-  isActive: boolean;
-  startsAt: string;
-  endsAt: string;
-  market: string;
-};
-
-export const EMPTY_FORM: FormState = {
-  title: "",
-  subtitle: "",
-  imageKey: "",
-  mobileImageKey: "",
-  linkType: "",
-  brandId: "",
-  productIds: [],
-  categoryId: "",
-  collectionId: "",
-  productId: "",
-  saleId: "",
-  url: "",
-  ctaLabel: "",
-  sortOrder: "1",
-  isActive: true,
-  startsAt: "",
-  endsAt: "",
-  market: "PK",
-};
 
 export default function SettingsPage() {
   const {
@@ -74,29 +30,13 @@ export default function SettingsPage() {
     savePage,
     unpublishPage,
     deletePage,
-    homeBanner,
-    saveHomeBanner,
   } = useSettingsStore();
-  // const { allSellers, fetchSellers } = useSellersStore();
-    const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
-
-
-  const { allProducts, fetchProducts } = useProductsStore();
   const [tab, setTab] = useState<SettingsTab>("PAGES");
 
-
-  const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
-  
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
-
-  // The banner tab needs brands and their products.
-  useEffect(() => {
-    if (tab !== "HOME_BANNER") return;
-    if (!allProducts.length) fetchProducts();
-  }, [tab, , fetchProducts, allProducts.length]);
 
   const notify = <T extends Result>(res: T) => {
     toast(
@@ -136,7 +76,7 @@ export default function SettingsPage() {
 
       {error ? (
         <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">{error}</Card>
-      ) : loading || !storeInfo || !policies || !homeBanner ? (
+      ) : loading || !storeInfo || !policies ? (
         <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -158,12 +98,8 @@ export default function SettingsPage() {
         />
       ) : tab === "HOME_BANNER" ? (
         <HomeBannerTab
-          banner={homeBanner}
           stamp={stamps?.homeBanner}
-        
-          products={allProducts}
           saving={saving}
-          onSave={async (b) => notify(await saveHomeBanner(b))}
         />
       ) : (
         <PagesTab

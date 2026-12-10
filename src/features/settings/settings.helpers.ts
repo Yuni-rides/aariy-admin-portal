@@ -269,3 +269,21 @@ export const brandUrl = (seller: Pick<Seller, "slug" | "name">) =>
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
   }`;
+
+  
+
+  export const resolveMediaSrc = (keyOrUrl?: string | null): string | null => {
+  if (!keyOrUrl) return null;
+  if (
+    keyOrUrl.startsWith("http://") ||
+    keyOrUrl.startsWith("https://") ||
+    keyOrUrl.startsWith("blob:")
+  ) {
+    return keyOrUrl;
+  }
+  const base =
+    process.env.NEXT_PUBLIC_MEDIA_BASE_URL ??
+    process.env.NEXT_PUBLIC_MEDIA_URL ??
+    "";
+  return base ? `${base.replace(/\/$/, "")}/${keyOrUrl.replace(/^\//, "")}` : null;
+};

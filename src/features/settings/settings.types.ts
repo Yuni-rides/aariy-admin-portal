@@ -76,3 +76,82 @@ export type SettingsResponse = {
     homeBanner: HomeBanner;
   };
 };
+
+export type BannerProductsParams = {
+  brandId: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+};
+
+
+export type BannerLinkType = "URL" | "BRAND" | "CATEGORY" | "PRODUCT" | "COLLECTION" | "SALE";
+
+export type CreateBannerDto = {
+  bannerType: "PROMOTIONAL" | string;
+  title: string;
+  subtitle?: string;
+  imageKey: string;
+  linkType: BannerLinkType;
+  url?: string;
+  brandId?: string;
+  productIds?: string[];
+  ctaLabel?: string;
+  market?: string;
+};
+
+export type BannersListParams = {
+  market?: string;
+  page?: number;
+  limit?: number;
+};
+
+
+
+
+
+export type AdminBannerProduct = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  image?: string | null;
+  path?: string;
+};
+
+export type AdminBannerLink = {
+  type: "URL" | "BRAND" | "CATEGORY" | "PRODUCT" | "COLLECTION" | "SALE" | string;
+  target?: {
+    name?: string;
+    slug?: string;
+    logo?: string | null;
+    rating?: { average: number; count: number };
+  } | null;
+  url?: string | null;
+  path?: string | null;
+};
+
+export type AdminBannerItem = {
+  id: string;
+  bannerType: "PROMOTIONAL" | "VENDOR" | string;
+  title: string;
+  subtitle?: string | null;
+  image?: string | null;
+  mobileImage?: string | null;
+  ctaLabel?: string | null;
+  link?: AdminBannerLink | null;
+  products?: AdminBannerProduct[];
+  imageKey?: string | null;
+  mobileImageKey?: string | null;
+  brandId?: string | null;
+  categoryId?: string | null;
+  collectionId?: string | null;
+  productId?: string | null;
+  saleId?: string | null;
+  productIds?: string[];
+  sortOrder?: number;
+  isActive: boolean;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  live?: boolean;
+};
