@@ -1,3 +1,5 @@
+import { Product } from "../products/products.types";
+
 export type SettingsTab = "STORE_INFO" | "POLICIES" | "PAGES" | "HOME_BANNER";
 
 export type PageStatus = "DRAFT" | "PUBLISHED";
@@ -85,21 +87,32 @@ export type BannerProductsParams = {
 };
 
 
-export type BannerLinkType = "URL" | "BRAND" | "CATEGORY" | "PRODUCT" | "COLLECTION" | "SALE";
+export type BannerKind = "PROMOTIONAL" | "BRAND";
 
-export type CreateBannerDto = {
-  bannerType: "PROMOTIONAL" | string;
-  title: string;
-  subtitle?: string;
-  imageKey: string;
-  linkType: BannerLinkType;
-  url?: string;
-  brandId?: string;
-  productIds?: string[];
-  ctaLabel?: string;
-  market?: string;
-};
-
+export type CreateBannerDto =
+  | {
+      bannerType: "PROMOTIONAL";
+      title: string;
+      subtitle?: string;
+      imageKey: string;
+      linkType: "URL";
+      // url: string;
+      productIds: string[];
+      ctaLabel?: string;
+      market: string;
+    }
+  | {
+      bannerType?: "BRAND";
+      title: string;
+      subtitle?: string;
+      imageKey: string;
+      linkType: "BRAND";
+      brandId: string;
+      productIds: string[];
+      ctaLabel?: string;
+      sortOrder?: number;
+      market: string;
+    };
 export type BannersListParams = {
   market?: string;
   page?: number;
@@ -110,14 +123,14 @@ export type BannersListParams = {
 
 
 
-export type AdminBannerProduct = {
-  id: string;
-  name: string;
-  slug: string;
-  status: string;
-  image?: string | null;
-  path?: string;
-};
+// export type AdminBannerProduct = {
+//   id: string;
+//   name: string;
+//   slug: string;
+//   status: string;
+//   image?: string | null;
+//   path?: string;
+// };
 
 export type AdminBannerLink = {
   type: "URL" | "BRAND" | "CATEGORY" | "PRODUCT" | "COLLECTION" | "SALE" | string;
@@ -133,14 +146,14 @@ export type AdminBannerLink = {
 
 export type AdminBannerItem = {
   id: string;
-  bannerType: "PROMOTIONAL" | "VENDOR" | string;
+  bannerType: "PROMOTIONAL" | "BRAND";
   title: string;
   subtitle?: string | null;
   image?: string | null;
   mobileImage?: string | null;
   ctaLabel?: string | null;
   link?: AdminBannerLink | null;
-  products?: AdminBannerProduct[];
+  products?: Product[];
   imageKey?: string | null;
   mobileImageKey?: string | null;
   brandId?: string | null;

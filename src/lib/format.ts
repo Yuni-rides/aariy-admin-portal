@@ -35,5 +35,6 @@ export const toMediaUrl = (baseUrl?: string, path?: string | null) => {
   if (/^https?:\/\//i.test(path)) return path;
   const cleanBase = (baseUrl ?? "").replace(/\/+$/, "");
   const cleanPath = path.replace(/^\/+/, "");
+  console.log(cleanBase ? `${cleanBase}/${cleanPath}` : `/${cleanPath}`)
   return cleanBase ? `${cleanBase}/${cleanPath}` : `/${cleanPath}`;
 };

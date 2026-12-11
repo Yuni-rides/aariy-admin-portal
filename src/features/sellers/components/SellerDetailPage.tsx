@@ -114,7 +114,6 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
   const target = `Seller ${seller.name}`;
   const canTransfer =
     !!bank && earnings.balance > 0 && seller.status !== "SUSPENDED";
-
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -175,6 +174,19 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
           </Button>
         )}
       </div>
+<div className="w-full ">
+  {Array.isArray(seller.brands) && seller.brands[0]?.bannerUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={toMediaUrl(
+        process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "",
+        seller.brands[0].bannerUrl,
+      )}
+      alt={seller.name ? `${seller.name} banner` : "Seller banner"}
+      className="h-40 w-full rounded-2xl border object-cover sm:h-48"
+    />
+  ) : null}
+</div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">

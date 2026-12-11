@@ -19,6 +19,8 @@ import {
   MIN_PUBLISH_IMAGES,
   SKU_PATTERN,
   newVariantId,
+  toMinor,
+  toMinorOrNull,
 } from "./products.helpers";
 import type { FormImage } from "./components/ProductPhotosCard";
 
@@ -272,6 +274,7 @@ function buildBaseProductPayload(
   { detailFields, variantFields }: FieldGroups,
   brandId: string | null,
 ) {
+  
   return {
     brandId,
     name: form.name.trim(),
@@ -287,16 +290,27 @@ function buildBaseProductPayload(
         ([code, v]) => !isBlank(v) && detailFields.some((f) => f.code === code),
       ),
     ),
-    variants: form.variants.map((v) => ({
-      size: variantSize(v, variantFields),
-      color: v.colour.trim(),
-      options: variantFields.length ? v.options : undefined,
-      sku: v.sku.trim(),
-      barcode: v.barcode.trim() || undefined,
-      priceMinor: toNumber(v.price) || 0,
-      compareAtMinor: toNumberOrNull(v.compareAtPrice),
-      stockOnHand: toNumber(v.stock) || 0,
-    })),
+ variants: form.variants.map((v) => {
+  const priceMinor = toMinor(v.price);
+  const rawCompareAtMinor = toMinorOrNull(v.compareAtPrice);
+
+  // compareAtMinor tabhi bhejein jab woh priceMinor se zyada ho
+  const compareAtMinor =
+    rawCompareAtMinor !== null && rawCompareAtMinor > priceMinor
+      ? rawCompareAtMinor
+      : null;
+
+  return {
+    size: variantSize(v, variantFields),
+    color: v.colour.trim(),
+    options: variantFields.length ? v.options : undefined,
+    sku: v.sku.trim(),
+    barcode: v.barcode.trim() || undefined,
+    priceMinor,
+    compareAtMinor,
+    stockOnHand: toNumber(v.stock) || 0,
+  };
+}),
     // Images without a key (e.g. local previews in test mode) can't be saved, so skip them
     imageKeys: form.images.map((i) => i.key).filter((k): k is string => Boolean(k)),
     sizeChartId: form.sizeChartId || null,

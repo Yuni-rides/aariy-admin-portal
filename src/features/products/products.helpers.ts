@@ -109,3 +109,28 @@ export const defaultMetaDescription = (description: string) =>
 /** Cuts text the way a search result would, so the preview looks real. */
 export const truncateForPreview = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+
+
+
+
+
+
+
+
+//pricing to pkr
+export const toMinor = (val: string | number | null | undefined): number => {
+  if (val === null || val === undefined || String(val).trim() === "") return 0;
+  const num = Number(String(val).replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * 100);
+};
+
+export const toMinorOrNull = (
+  val: string | number | null | undefined,
+): number | null => {
+  if (val === null || val === undefined || String(val).trim() === "") return null;
+  const num = Number(String(val).replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num * 100);
+}; 

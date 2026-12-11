@@ -230,21 +230,17 @@ bannersError: null,
 
   
 
+fetchBannerProducts: async (query: BannerProductsParams): Promise<Result> => {
+  const { brandId, search = "", page = 1, limit = 20 } = query;
 
-fetchBannerProducts: async ({
-  brandId,
-  search = "",
-  page = 1,
-  limit = 20,
-}) => {
   if (!brandId) {
     set({
       bannerProducts: [],
       bannerProductsTotal: 0,
-      bannerProductsPage: 1,
+      loadingBannerProducts: false,
       bannerProductsError: null,
     });
-    return { success: true, message: "" };
+    return { success: true, message: "Cleared brand products" };
   }
 
   set({ loadingBannerProducts: true, bannerProductsError: null });
@@ -257,56 +253,47 @@ fetchBannerProducts: async ({
       limit,
     });
 
-    const payload = res?.data ?? res;
-    const list: Product[] = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.items)
-        ? payload.items
-        : Array.isArray(payload?.products)
-          ? payload.products
-          : [];
+    if (!res?.status || !res?.data) {
+      const message = res?.message || "Failed to load brand products";
+      set({
+        bannerProducts: [],
+        bannerProductsTotal: 0,
+        bannerProductsError: message,
+        loadingBannerProducts: false,
+      });
+      return { success: false, message };
+    }
 
-    const total: number =
-      typeof payload?.total === "number"
-        ? payload.total
-        : typeof payload?.meta?.total === "number"
-          ? payload.meta.total
-          : list.length;
+    const raw = res.data?.data ?? res.data;
+    const rows = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.data)
+        ? raw.data
+        : [];
+    const meta = res.data?.meta ?? raw?.meta;
 
     set({
-      bannerProducts: list,
-      bannerProductsTotal: total,
-      bannerProductsPage: page,
-      bannerProductsLimit: limit,
+      bannerProducts: rows,
+      bannerProductsTotal: meta?.total ?? rows.length,
       loadingBannerProducts: false,
       bannerProductsError: null,
     });
 
-    return { success: true, message: "Banner products loaded" };
-  }
-  
-  catch (e: unknown) {
-    const errData = (
-      e as { response?: { data?: { message?: string | string[] } } }
-    )?.response?.data;
-
-    const message = Array.isArray(errData?.message)
-      ? errData.message.join(", ")
-      : errData?.message ??
-        (e instanceof Error ? e.message : "Failed to create seller");
-
-           set({
-      bannerProducts: [],
-      loadingBannerProducts: false,
-      bannerProductsError: message,
-    });
-
     return {
-      success: false,
-      message,
+      success: true,
+      message: res?.message || "Brand products loaded",
     };
-  } 
-
+  } catch (e: any) {
+    const message =
+      e?.response?.data?.message ?? e?.message ?? "Failed to load brand products";
+    set({
+      bannerProducts: [],
+      bannerProductsTotal: 0,
+      bannerProductsError: message,
+      loadingBannerProducts: false,
+    });
+    return { success: false, message };
+  }
 },
   clearBannerProducts: () => {
     set({
