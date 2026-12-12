@@ -1,7 +1,6 @@
 "use client";
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import Cookies from "js-cookie";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "../auth.store";
 import { toast } from "@/hooks/useToast";
 import { Button } from "@/components/ui/Button";
@@ -12,17 +11,20 @@ import Image from "next/image";
 import { requestForToken } from "@/lib/firebase";
 import { AUTH_BYPASS } from "../auth.mock";
 
-const ALLOWED_ROLES = ["OWNER", "SUPER_ADMIN"];
-
 export default function Login() {
   const router = useRouter();
-  const { login, loading, error } = useAuthStore();
+  const { login, loading } = useAuthStore();
+  // Coming from /setup-password or /reset-password: email is filled in.
+  const searchParams = useSearchParams();
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
+  /** 401 messages: wrong details, setup not finished, deactivated, locked. */
+  const [formError, setFormError] = useState("");
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
+    setFormError("");
 
     const fcmToken = AUTH_BYPASS ? null : await requestForToken();
 
@@ -32,33 +34,12 @@ export default function Login() {
       fcmToken: fcmToken || undefined,
     });
 
+    // Any staff role can sign in; what they see follows their access.
     if (response.success) {
-      const roleCode = useAuthStore.getState().user?.role;
-
-      if (!roleCode || !ALLOWED_ROLES.includes(roleCode)) {
-        Cookies.remove("token");
-        localStorage.removeItem("auth-storage");
-        useAuthStore.setState({ user: null, accessToken: null });
-
-        toast({
-          variant: "destructive",
-          title: "Login failed",
-          description: "Invalid email or password.",
-        });
-        return;
-      }
-
-      toast({
-        title: "Login successful",
-        description: response.message,
-      });
+      toast({ title: "Login successful" });
       router.push("/dashboard");
     } else {
-      toast({
-        variant: "destructive",
-        title: "Login failed",
-        description: response.message,
-      });
+      setFormError(response.message || "Email, password or code is incorrect");
     }
   };
 
@@ -86,6 +67,11 @@ export default function Login() {
           </div>
 
           <form onSubmit={handleLogin} className="w-full space-y-4">
+            {formError && (
+              <p role="alert" className="rounded-lg bg-[#FDE5E5] px-3 py-2 text-sm text-[#A12A2A]">
+                {formError}
+              </p>
+            )}
             <div className="space-y-2">
               <Label htmlFor="email" className="sr-only">
                 Email
@@ -94,6 +80,8 @@ export default function Login() {
                 id="email"
                 placeholder="Enter your email"
                 className="h-11 bg-white"
+                type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -109,6 +97,8 @@ export default function Login() {
                 type="password"
                 placeholder="Enter your password"
                 className="h-11 bg-white"
+                autoComplete="current-password"
+                autoFocus={!!searchParams.get("email")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required

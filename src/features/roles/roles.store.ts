@@ -1,7 +1,6 @@
 import { create } from "zustand";
-import { CreateRoleDto, PermissionMatrix, Role } from "./roles.types";
+import { CreateRoleDto, PermissionAction, PermissionModule, Role } from "./roles.types";
 import { apiErrorMessage, mapRole, rolesApi } from "./roles.api";
-import { toPermissionStrings } from "./roles.helpers";
 
 type Result = { success: boolean; message: string };
 type SaveResult = Result & { failedIds?: string[] };
@@ -12,24 +11,25 @@ type RolesStore = {
   saving: boolean;
   error: string | null;
   roles: Role[];
+  /** Rows of the permissions table, from the API. */
+  modules: PermissionModule[];
 
   /** Cached after the first load; pass true to reload from the server. */
   fetchRoles: (force?: boolean) => Promise<void>;
   /** One PUT per changed role. failedIds lists the roles that didn't save. */
-  savePermissions: (changes: Record<string, PermissionMatrix>) => Promise<SaveResult>;
+  savePermissions: (changes: Record<string, string[]>) => Promise<SaveResult>;
   resetRole: (id: string) => Promise<Result>;
   createRole: (dto: CreateRoleDto) => Promise<Result & { id?: string }>;
   updateRoleDetails: (id: string, dto: { name: string; description?: string }) => Promise<Result>;
-  deleteRole: (id: string, staffCount: number) => Promise<Result>;
+  deleteRole: (id: string) => Promise<Result>;
 };
 
 const validName = (roles: Role[], name: string, selfId?: string): string | null => {
   const n = name.trim();
   if (!n) return "Role name is required";
   if (n.length > 40) return "Keep the name under 40 characters";
-  if (n.toLowerCase() === "super admin") return "Super admin is reserved";
   if (roles.some((r) => r.id !== selfId && r.name.toLowerCase() === n.toLowerCase()))
-    return "A role with this name already exists";
+    return `A role called "${n}" already exists`;
   return null;
 };
 
@@ -39,6 +39,7 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
   saving: false,
   error: null,
   roles: [],
+  modules: [],
 
   fetchRoles: async (force = false) => {
     if (get().loaded && !force) return;
@@ -46,7 +47,16 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
     set({ loading: !get().loaded, error: null });
     try {
       const res = await rolesApi.getRoles();
-      set({ roles: res.data.roles.map(mapRole), loaded: true, loading: false });
+      set({
+        roles: (res.data?.roles ?? []).map(mapRole),
+        modules: (res.data?.modules ?? []).map((m) => ({
+          key: m.key,
+          name: m.name,
+          actions: m.actions as Partial<Record<PermissionAction, string>>,
+        })),
+        loaded: true,
+        loading: false,
+      });
     } catch (e) {
       set({ error: apiErrorMessage(e, "Couldn't load roles"), loading: false });
     }
@@ -58,18 +68,14 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
 
     set({ saving: true });
     const results = await Promise.allSettled(
-      targets.map((r) =>
-        rolesApi.savePermissions(r.id, {
-          permissions: toPermissionStrings(changes[r.id], r.unknownPermissions),
-        }),
-      ),
+      targets.map((r) => rolesApi.saveRole(r.id, { permissions: changes[r.id] })),
     );
     set({ saving: false });
 
     const failed = targets.filter((_, i) => results[i].status === "rejected");
     const firstError = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
 
-    // The server is the source of truth for permissions, counts and summaries.
+    // The server adds View where needed, so refill from it.
     await get().fetchRoles(true);
 
     if (!failed.length) {
@@ -87,8 +93,7 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
 
   resetRole: async (id) => {
     const role = get().roles.find((r) => r.id === id);
-    if (!role || !role.isSystem || !role.editable)
-      return { success: false, message: "Only built-in roles can be reset" };
+    if (!role || !role.isSystem || !role.editable) return { success: false, message: "Only built-in roles can be reset" };
     set({ saving: true });
     try {
       const res = await rolesApi.resetRole(id);
@@ -108,16 +113,13 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
 
     const name = dto.name.trim();
     const source = roles.find((r) => r.id === dto.copyFromId);
-    const permissions = source
-      ? toPermissionStrings(source.permissions, source.unknownPermissions)
-      : ["dashboard.view"];
 
     set({ saving: true });
     try {
       const res = await rolesApi.createRole({
         name,
         description: dto.description?.trim() || undefined,
-        permissions,
+        permissions: source ? [...source.permissions] : ["dashboard.view"],
       });
       await get().fetchRoles(true);
       const createdId = res.data?.id ?? undefined;
@@ -132,7 +134,7 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
     }
   },
 
-  // ── Endpoints not provided yet: local only, lost on the next reload ──
+  /** Rename a custom role: PUT with its current permissions plus the new name / description. */
   updateRoleDetails: async (id, dto) => {
     const roles = get().roles;
     const role = roles.find((r) => r.id === id);
@@ -140,23 +142,38 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
     if (role.isSystem) return { success: false, message: "Built-in roles can't be renamed" };
     const error = validName(roles, dto.name, id);
     if (error) return { success: false, message: error };
-    // TODO(api): await rolesApi.updateRole(id, dto);
-    set({
-      roles: roles.map((r) =>
-        r.id === id ? { ...r, name: dto.name.trim(), description: dto.description?.trim() || undefined } : r,
-      ),
-    });
-    return { success: true, message: "Role updated" };
+
+    set({ saving: true });
+    try {
+      const res = await rolesApi.saveRole(id, {
+        permissions: role.permissions,
+        name: dto.name.trim(),
+        description: dto.description?.trim() || undefined,
+      });
+      await get().fetchRoles(true);
+      return { success: true, message: res.message || "Role updated" };
+    } catch (e) {
+      return { success: false, message: apiErrorMessage(e, "Couldn't update the role") };
+    } finally {
+      set({ saving: false });
+    }
   },
 
-  deleteRole: async (id, staffCount) => {
+  deleteRole: async (id) => {
     const role = get().roles.find((r) => r.id === id);
     if (!role) return { success: false, message: "Role not found" };
     if (role.isSystem) return { success: false, message: "Built-in roles can't be deleted" };
-    if (staffCount > 0)
-      return { success: false, message: `${staffCount} staff still have this role. Move them to another role first.` };
-    // TODO(api): await rolesApi.deleteRole(id);
-    set({ roles: get().roles.filter((r) => r.id !== id) });
-    return { success: true, message: `${role.name} role deleted` };
+
+    set({ saving: true });
+    try {
+      const res = await rolesApi.deleteRole(id);
+      await get().fetchRoles(true);
+      return { success: true, message: res.message || `${role.name} role deleted` };
+    } catch (e) {
+      // 409 "2 staff members have this role. Give them another role first."
+      return { success: false, message: apiErrorMessage(e, "Couldn't delete the role") };
+    } finally {
+      set({ saving: false });
+    }
   },
 }));

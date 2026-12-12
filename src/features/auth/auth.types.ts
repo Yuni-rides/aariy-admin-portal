@@ -41,7 +41,10 @@ export type AuthUser = {
 
   phone?: string | null;
   role: string;
+  customRoleId?: string | null;
 permissions: (PermissionCode | string)[];
+  /** "module.action" keys from GET /admin/auth/me (e.g. "staff.view"). Sidebar and buttons follow these. */
+  access?: string[];
   mfaEnabled: boolean;
   lastSignInAt: string;
 };
@@ -59,6 +62,8 @@ export type Staff = {
   role: string;
 
   permissions: string[];
+  access?: string[];
+  customRoleId?: string | null;
   mfaEnabled: boolean;
   lastSignInAt: string;
 
@@ -86,6 +91,8 @@ export type SetPasswordDto = {
 export type SetPasswordResponse = {
   status: boolean;
   message: string;
+  /** mfaSetupNext is ignored. */
+  data?: { email?: string; sessionsEnded?: number; mfaSetupNext?: boolean };
 };
 
 

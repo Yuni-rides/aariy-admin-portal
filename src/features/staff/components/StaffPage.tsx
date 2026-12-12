@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { MoreHorizontal, ShieldAlert } from "lucide-react";
-import { AUTH_BYPASS } from "@/features/auth/auth.mock";
+import { MoreHorizontal, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -22,39 +21,33 @@ import {
 import { FilterSelect } from "@/components/ui/FilterSelect";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/Table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/Table";
 import { toast } from "@/hooks/useToast";
-import { isCurrentUser, useStaffStore } from "../staff.store";
+import { useAccess } from "@/features/auth/useAccess";
 import { useRolesStore } from "@/features/roles/roles.store";
-import { SUPER_ADMIN_ROLE_ID, roleName, summarizePermissions } from "@/features/roles/roles.helpers";
-import { InviteStaffDto, IssuedLink, StaffMember, StaffRole } from "../staff.types";
-import {
-  formatLastLogin,
-  isLinkExpired,
-  isValidEmail,
-  staffStatusLabelMap,
-  staffStatusToneMap,
-} from "../staff.helpers";
+import { isCurrentUser, useStaffStore } from "../staff.store";
+import { InviteStaffDto, IssuedLink, StaffMember, StaffStatus } from "../staff.types";
+import { formatLastLogin, isValidEmail, staffStatusLabelMap, staffStatusToneMap } from "../staff.helpers";
 import { IssuedLinkDialog } from "./IssuedLinkDialog";
 
 type Result = { success: boolean; message: string };
-type Confirm = { kind: "deactivate" | "revoke"; member: StaffMember } | null;
 
+const ALL = "ALL";
+const PAGE_SIZE = 20;
 const labelClass = "mb-1.5 block text-[13px] font-normal text-muted-foreground";
 const EMPTY_INVITE = { name: "", email: "", role: "" };
+
+/** The value used for a member's role in API calls: custom role id, else the built-in key. */
+const roleValue = (m: StaffMember) => m.customRoleId ?? m.role;
 
 export default function StaffPage() {
   const {
     staff,
+    meta,
     loading,
+    error,
     saving,
     fetchStaff,
     inviteStaff,
@@ -62,26 +55,45 @@ export default function StaffPage() {
     changeRole,
     deactivate,
     reactivate,
-    revokeInvite,
   } = useStaffStore();
+  const { roles, fetchRoles } = useRolesStore();
+  const can = useAccess();
+  const canManage = can("staff.manage");
+
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState(ALL);
+  const [statusFilter, setStatusFilter] = useState(ALL);
+  const [page, setPage] = useState(1);
 
   const [invite, setInvite] = useState(EMPTY_INVITE);
   const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
   const [issued, setIssued] = useState<IssuedLink | null>(null);
-  const [confirm, setConfirm] = useState<Confirm>(null);
+  const [toDeactivate, setToDeactivate] = useState<StaffMember | null>(null);
 
-  useEffect(() => {
-    fetchStaff();
-  }, [fetchStaff]);
-
-  const { roles, fetchRoles } = useRolesStore();
   useEffect(() => {
     fetchRoles();
   }, [fetchRoles]);
 
+  useEffect(() => setPage(1), [search, roleFilter, statusFilter]);
+
+  useEffect(() => {
+    const t = setTimeout(
+      () =>
+        fetchStaff({
+          page,
+          limit: PAGE_SIZE,
+          search: search.trim(),
+          role: roleFilter === ALL ? undefined : roleFilter,
+          status: statusFilter === ALL ? undefined : (statusFilter as StaffStatus),
+        }),
+      250,
+    );
+    return () => clearTimeout(t);
+  }, [fetchStaff, page, search, roleFilter, statusFilter]);
+
+  // Dropdowns are filled from GET /admin/roles: built-in key or custom role id, shown by name.
   const roleOptions = useMemo(() => roles.map((r) => ({ value: r.id, label: r.name })), [roles]);
-  const permissionSummary = (roleId: string) =>
-    summarizePermissions(roleId, roles.find((r) => r.id === roleId)?.permissions ?? {});
+  const chosenRole = roles.find((r) => r.id === invite.role);
 
   const notify = <T extends Result>(res: T): T => {
     toast(
@@ -97,16 +109,14 @@ export default function StaffPage() {
     const errors: Record<string, string> = {};
     if (!invite.name.trim()) errors.name = "Name is required";
     if (!isValidEmail(invite.email)) errors.email = "Enter a valid email";
-    else if (staff.some((m) => m.email.toLowerCase() === invite.email.trim().toLowerCase()))
-      errors.email = "Already on the staff list";
     if (!invite.role) errors.role = "Choose a role";
     setInviteErrors(errors);
     if (Object.keys(errors).length) return;
 
     const res = notify(await inviteStaff(invite as InviteStaffDto));
-    if (res.success && res.link) {
+    if (res.success) {
       setInvite(EMPTY_INVITE);
-      setIssued(res.link);
+      if (res.link) setIssued(res.link);
     }
   };
 
@@ -114,17 +124,6 @@ export default function StaffPage() {
     const res = notify(await issueLink(m.id));
     if (res.success && res.link) setIssued(res.link);
   };
-
-  const withoutMfa = staff.filter((m) => m.status === "ACTIVE" && !m.twoStepEnabled);
-
-  const sorted = useMemo(() => {
-    // Super admin first, then roles in the order Roles & Permissions lists them.
-    const rank = (id: StaffRole) => (id === SUPER_ADMIN_ROLE_ID ? -1 : roles.findIndex((r) => r.id === id));
-    const statusRank = { ACTIVE: 0, PENDING: 1, DEACTIVATED: 2 };
-    return [...staff].sort(
-      (a, b) => statusRank[a.status] - statusRank[b.status] || rank(a.role) - rank(b.role) || a.name.localeCompare(b.name),
-    );
-  }, [staff, roles]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -136,77 +135,104 @@ export default function StaffPage() {
       </div>
 
       {/* Invite */}
-      <Card className="rounded-2xl p-[18px] shadow-none">
-        <form onSubmit={submitInvite} noValidate className="flex flex-wrap items-start gap-3">
-          <div className="min-w-[180px] flex-1">
-            <Label htmlFor="invite-name" className={labelClass}>Name</Label>
-            <Input
-              id="invite-name"
-              className="h-11 rounded-[10px] bg-white"
-              value={invite.name}
-              aria-invalid={!!inviteErrors.name}
-              onChange={(e) => {
-                setInvite((v) => ({ ...v, name: e.target.value }));
-                setInviteErrors(({ name, ...rest }) => rest);
-              }}
-            />
-            {inviteErrors.name && <p className="mt-1 text-xs text-destructive">{inviteErrors.name}</p>}
-          </div>
-          <div className="min-w-[200px] flex-1">
-            <Label htmlFor="invite-email" className={labelClass}>Email</Label>
-            <Input
-              id="invite-email"
-              type="email"
-              className="h-11 rounded-[10px] bg-white"
-              value={invite.email}
-              aria-invalid={!!inviteErrors.email}
-              onChange={(e) => {
-                setInvite((v) => ({ ...v, email: e.target.value }));
-                setInviteErrors(({ email, ...rest }) => rest);
-              }}
-            />
-            {inviteErrors.email && <p className="mt-1 text-xs text-destructive">{inviteErrors.email}</p>}
-          </div>
-          <div className="min-w-[180px] flex-1">
-            <FilterSelect
-              label="Staff role"
-              value={invite.role}
-              options={roleOptions}
-              placeholder="Choose role…"
-              onChange={(v) => {
-                setInvite((s) => ({ ...s, role: v }));
-                setInviteErrors(({ role, ...rest }) => rest);
-              }}
-            />
-            {inviteErrors.role ? (
-              <p className="mt-1 text-xs text-destructive">{inviteErrors.role}</p>
-            ) : (
-              invite.role && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Can use: {permissionSummary(invite.role)}
-                </p>
-              )
-            )}
-          </div>
-          <Button type="submit" disabled={saving} className="mt-[22px] min-h-11 cursor-pointer rounded-[10px]">
-            Invite &amp; create setup link
-          </Button>
-        </form>
-      </Card>
-
-      {/* Staff list */}
-      {withoutMfa.length > 0 && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-[#F2C9C0] bg-[#FDF1EE] p-4 text-sm">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <p>
-            <span className="font-medium">
-              {withoutMfa.length} active {withoutMfa.length === 1 ? "account has" : "accounts have"} no 2-step sign-in:
-            </span>{" "}
-            {withoutMfa.map((m) => m.name).join(", ")}. Every staff account must turn it on before launch; they are asked
-            to set it up the next time they sign in.
-          </p>
-        </div>
+      {canManage && (
+        <Card className="rounded-2xl p-[18px] shadow-none">
+          <form onSubmit={submitInvite} noValidate className="flex flex-wrap items-start gap-3">
+            <div className="min-w-[180px] flex-1">
+              <Label htmlFor="invite-name" className={labelClass}>
+                Name
+              </Label>
+              <Input
+                id="invite-name"
+                className="h-11 rounded-[10px] bg-white"
+                value={invite.name}
+                aria-invalid={!!inviteErrors.name}
+                onChange={(e) => {
+                  setInvite((v) => ({ ...v, name: e.target.value }));
+                  setInviteErrors(({ name, ...rest }) => rest);
+                }}
+              />
+              {inviteErrors.name && <p className="mt-1 text-xs text-destructive">{inviteErrors.name}</p>}
+            </div>
+            <div className="min-w-[200px] flex-1">
+              <Label htmlFor="invite-email" className={labelClass}>
+                Email
+              </Label>
+              <Input
+                id="invite-email"
+                type="email"
+                className="h-11 rounded-[10px] bg-white"
+                value={invite.email}
+                aria-invalid={!!inviteErrors.email}
+                onChange={(e) => {
+                  setInvite((v) => ({ ...v, email: e.target.value }));
+                  setInviteErrors(({ email, ...rest }) => rest);
+                }}
+              />
+              {inviteErrors.email && <p className="mt-1 text-xs text-destructive">{inviteErrors.email}</p>}
+            </div>
+            <div className="min-w-[180px] flex-1">
+              <FilterSelect
+                label="Staff role"
+                value={invite.role}
+                options={roleOptions}
+                placeholder="Choose role…"
+                onChange={(v) => {
+                  setInvite((s) => ({ ...s, role: v }));
+                  setInviteErrors(({ role, ...rest }) => rest);
+                }}
+              />
+              {inviteErrors.role ? (
+                <p className="mt-1 text-xs text-destructive">{inviteErrors.role}</p>
+              ) : (
+                chosenRole?.summary && (
+                  <p className="mt-1 text-xs text-muted-foreground">Can use: {chosenRole.summary}</p>
+                )
+              )}
+            </div>
+            <Button type="submit" disabled={saving} className="mt-[22px] min-h-11 cursor-pointer rounded-[10px]">
+              Invite &amp; create setup link
+            </Button>
+          </form>
+        </Card>
       )}
+
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3">
+        <div className="min-w-[200px] flex-1">
+          <Label htmlFor="staff-search" className={labelClass}>
+            Search
+          </Label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="staff-search"
+              className="h-11 rounded-[10px] bg-white pl-9"
+              placeholder="Name or email"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+        <FilterSelect
+          label="Role"
+          value={roleFilter}
+          options={[{ value: ALL, label: "All" }, ...roleOptions]}
+          onChange={setRoleFilter}
+        />
+        <FilterSelect
+          label="Status"
+          value={statusFilter}
+          options={[
+            { value: ALL, label: "All" },
+            { value: "ACTIVE", label: "Active" },
+            { value: "PENDING", label: "Pending" },
+            { value: "DEACTIVATED", label: "Deactivated" },
+          ]}
+          onChange={setStatusFilter}
+        />
+      </div>
 
       <Card className="rounded-2xl p-[18px] shadow-none">
         <Table>
@@ -216,123 +242,128 @@ export default function StaffPage() {
               <TableHead>Role</TableHead>
               <TableHead>Permissions</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>2-step sign-in</TableHead>
               <TableHead>Last login</TableHead>
-              <TableHead className="w-0" />
+              {canManage && <TableHead className="w-0" />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading && staff.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="py-6 text-center">Loading...</TableCell>
+                <TableCell colSpan={6} className="py-6 text-center">
+                  Loading...
+                </TableCell>
+              </TableRow>
+            ) : error && staff.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-6 text-center text-destructive">
+                  {error}
+                </TableCell>
+              </TableRow>
+            ) : staff.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                  No staff found
+                </TableCell>
               </TableRow>
             ) : (
-              sorted.map((m) => {
+              staff.map((m) => {
                 const me = isCurrentUser(m);
-const expired = m.status === "PENDING" && Boolean(m.setupLinkExpired);                return (
+                const expired = m.status === "PENDING" && !!m.setupLinkExpired;
+                return (
                   <TableRow key={m.id} className={m.status === "DEACTIVATED" ? "text-muted-foreground" : undefined}>
                     <TableCell>
                       <p className="font-medium">
                         {m.name}
                         {me && <span className="font-normal text-muted-foreground"> (you)</span>}
                       </p>
-                      {AUTH_BYPASS && m.id === "staff-owner" && (
-                        <StatusBadge tone="warning">Test login account</StatusBadge>
-                      )}
                       <p className="text-xs text-muted-foreground">{m.email}</p>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{m.roleName ?? m.role}</TableCell>
                     <TableCell className="max-w-[240px] text-[13px]">{m.permissionsSummary ?? "—"}</TableCell>
                     <TableCell>
-                      <div className="flex flex-col items-start gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <StatusBadge tone={staffStatusToneMap[m.status]}>{staffStatusLabelMap[m.status]}</StatusBadge>
-                        {expired && <span className="text-xs text-destructive">Setup link expired</span>}
+                        {expired && <StatusBadge tone="danger">Link expired</StatusBadge>}
+                        {m.lockedUntil && Date.parse(m.lockedUntil) > Date.now() && (
+                          <StatusBadge tone="warning">Locked</StatusBadge>
+                        )}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      {m.status === "DEACTIVATED" ? (
-                        <span className="text-muted-foreground">—</span>
-                      ) : m.twoStepEnabled ? (
-                        <StatusBadge tone="success">On</StatusBadge>
-                      ) : (
-<StatusBadge tone="danger">{m.status === "PENDING" ? "Set up on first sign-in" : "Off"}</StatusBadge>                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{formatLastLogin(m.lastLoginAt)}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        {m.status !== "DEACTIVATED" && (
-                          <Button
-                            size="sm"
-                            variant={expired ? "default" : "secondary"}
-                            disabled={saving}
-                            className="cursor-pointer whitespace-nowrap rounded-[10px]"
-                            onClick={() => handleLink(m)}
-                          >
-                            {m.status === "PENDING" ? "New setup link" : "Reset link"}
-                          </Button>
-                        )}
-                        {!me && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" aria-label={`More actions for ${m.name}`} className="cursor-pointer">
-                                <MoreHorizontal />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
-                              <DropdownMenuLabel className="text-xs text-muted-foreground">{m.name}</DropdownMenuLabel>
-                              {m.status !== "DEACTIVATED" && m.role !== SUPER_ADMIN_ROLE_ID && (
-                                <DropdownMenuSub>
-                                  <DropdownMenuSubTrigger className="cursor-pointer">Change role</DropdownMenuSubTrigger>
-                                  <DropdownMenuSubContent>
-                                    <DropdownMenuRadioGroup
-                                      value={m.role}
-                                      onValueChange={async (v) => notify(await changeRole(m.id, v))}
-                                    >
-                                      {roles.map((r) => (
-                                        <DropdownMenuRadioItem key={r.id} value={r.id} className="cursor-pointer">
-                                          {r.name}
-                                        </DropdownMenuRadioItem>
-                                      ))}
-                                    </DropdownMenuRadioGroup>
-                                  </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                              )}
-                              <DropdownMenuSeparator />
-                              {m.status === "ACTIVE" && (
-                                <DropdownMenuItem
-                                  className="cursor-pointer text-destructive focus:text-destructive"
-                                  onSelect={() => setConfirm({ kind: "deactivate", member: m })}
-                                >
-                                  Deactivate
-                                </DropdownMenuItem>
-                              )}
-                              {m.status === "DEACTIVATED" && (
-                                <DropdownMenuItem
+                    {canManage && (
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1">
+                          {m.status !== "DEACTIVATED" && (
+                            <Button
+                              size="sm"
+                              variant={expired ? "default" : "secondary"}
+                              disabled={saving}
+                              className="cursor-pointer whitespace-nowrap rounded-[10px]"
+                              onClick={() => handleLink(m)}
+                            >
+                              {m.status === "PENDING" ? "New setup link" : "Reset link"}
+                            </Button>
+                          )}
+                          {!me && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`More actions for ${m.name}`}
                                   className="cursor-pointer"
-                                  onSelect={async () => notify(await reactivate(m.id))}
                                 >
-                                  Reactivate
-                                </DropdownMenuItem>
-                              )}
-                              {m.status === "PENDING" && (
-                                <DropdownMenuItem
-                                  className="cursor-pointer text-destructive focus:text-destructive"
-                                  onSelect={() => setConfirm({ kind: "revoke", member: m })}
-                                >
-                                  Revoke invite
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
-                    </TableCell>
+                                  <MoreHorizontal />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-52">
+                                <DropdownMenuLabel className="text-xs text-muted-foreground">{m.name}</DropdownMenuLabel>
+                                {m.status !== "DEACTIVATED" && (
+                                  <DropdownMenuSub>
+                                    <DropdownMenuSubTrigger className="cursor-pointer">Change role</DropdownMenuSubTrigger>
+                                    <DropdownMenuSubContent>
+                                      <DropdownMenuRadioGroup
+                                        value={roleValue(m)}
+                                        onValueChange={async (v) => notify(await changeRole(m.id, v))}
+                                      >
+                                        {roles.map((r) => (
+                                          <DropdownMenuRadioItem key={r.id} value={r.id} className="cursor-pointer">
+                                            {r.name}
+                                          </DropdownMenuRadioItem>
+                                        ))}
+                                      </DropdownMenuRadioGroup>
+                                    </DropdownMenuSubContent>
+                                  </DropdownMenuSub>
+                                )}
+                                <DropdownMenuSeparator />
+                                {m.status === "DEACTIVATED" ? (
+                                  <DropdownMenuItem
+                                    className="cursor-pointer"
+                                    onSelect={async () => notify(await reactivate(m.id))}
+                                  >
+                                    Reactivate
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem
+                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                    onSelect={() => setToDeactivate(m)}
+                                  >
+                                    Deactivate
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })
             )}
           </TableBody>
         </Table>
+        <Pagination page={page} total={meta?.total ?? 0} limit={meta?.limit || PAGE_SIZE} onPageChange={setPage} />
       </Card>
 
       <p className="text-[13px] text-muted-foreground">
@@ -342,27 +373,17 @@ const expired = m.status === "PENDING" && Boolean(m.setupLinkExpired);          
       <IssuedLinkDialog link={issued} onClose={() => setIssued(null)} />
 
       <ConfirmDialog
-        open={confirm !== null}
+        open={toDeactivate !== null}
         loading={saving}
         destructive
-        title={
-          confirm?.kind === "deactivate"
-            ? `Deactivate ${confirm.member.name}?`
-            : `Revoke the invite for ${confirm?.member.email ?? ""}?`
-        }
-        description={
-          confirm?.kind === "deactivate"
-            ? "They are signed out and can't sign in until reactivated. Their past actions stay in the audit log."
-            : "The setup link stops working. You can invite them again later."
-        }
-        confirmLabel={confirm?.kind === "deactivate" ? "Deactivate" : "Revoke invite"}
-        onClose={() => setConfirm(null)}
+        title={`Deactivate ${toDeactivate?.name ?? ""}?`}
+        description="They are signed out everywhere and can't sign in until reactivated. Their past actions stay in the audit log."
+        confirmLabel="Deactivate"
+        onClose={() => setToDeactivate(null)}
         onConfirm={async () => {
-          if (!confirm) return;
-          const res = notify(
-            confirm.kind === "deactivate" ? await deactivate(confirm.member.id) : await revokeInvite(confirm.member.id),
-          );
-          if (res.success) setConfirm(null);
+          if (!toDeactivate) return;
+          const res = notify(await deactivate(toDeactivate.id));
+          if (res.success) setToDeactivate(null);
         }}
       />
     </div>

@@ -17,7 +17,7 @@ export const staffStatusToneMap: Record<StaffStatus, StatusTone> = {
 
 
 /** Setup and reset links work once and expire after this many hours. */
-export const LINK_TTL_HOURS = 48;
+export const LINK_TTL_HOURS = 72;
 
 export const isLinkExpired = (m: Pick<StaffMember, "linkExpiresAt">, now = Date.now()) =>
   !!m.linkExpiresAt && Date.parse(m.linkExpiresAt) < now;

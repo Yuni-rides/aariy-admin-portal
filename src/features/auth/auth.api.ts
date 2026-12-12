@@ -34,13 +34,9 @@ export const authApi = {
     return res.data;
   },
 
-  setPassword: async (
-    payload: SetPasswordDto,
-  ): Promise<SetPasswordResponse> => {
-    const res = await http.post<SetPasswordResponse>(
-      "/user/set-password",
-      payload,
-    );
+  /** Invite link (/setup-password) and reset link (/reset-password) both use this. No login needed. */
+  setPassword: async (payload: SetPasswordDto): Promise<SetPasswordResponse> => {
+    const res = await http.post<SetPasswordResponse>("/admin/auth/password/setup", payload);
     return res.data;
   },
 };

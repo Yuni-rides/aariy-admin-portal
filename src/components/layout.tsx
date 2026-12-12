@@ -31,6 +31,8 @@ import {
   DropdownMenuTrigger,
 } from "./ui/DropdownMenu";
 import { useAuthStore } from "@/features/auth/auth.store";
+import { useAccess } from "@/features/auth/useAccess";
+import { useEffect } from "react";
 import { requestForToken } from "@/lib/firebase";
 import { AUTH_BYPASS } from "@/features/auth/auth.mock";
 
@@ -40,23 +42,25 @@ type NavItem = {
   href: string;
   /** Screens that are designed but not built yet stay visible but disabled. */
   ready?: boolean;
+  /** Hidden unless the admin's access (GET /admin/auth/me) includes this key. */
+  access?: string;
 };
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard", ready: true },
-  { label: "Categories", icon: FolderTree, href: "/categories", ready: true },
-  { label: "Sellers", icon: Store, href: "/sellers", ready: true },
-  { label: "Products", icon: Package, href: "/products", ready: true },
-  { label: "Collections", icon: Library, href: "/collections", ready: true },
-  { label: "Users", icon: Users, href: "/users", ready: true },
-  { label: "Orders", icon: ShoppingBag, href: "/orders", ready: true },
-  { label: "Tier Management", icon: Layers, href: "/tiers", ready: true },
+  { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard", ready: true, access: "dashboard.view" },
+  { label: "Categories", icon: FolderTree, href: "/categories", ready: true, access: "categories.view" },
+  { label: "Sellers", icon: Store, href: "/sellers", ready: true, access: "sellers.view" },
+  { label: "Products", icon: Package, href: "/products", ready: true, access: "products.view" },
+  { label: "Collections", icon: Library, href: "/collections", ready: true, access: "products.view" },
+  { label: "Users", icon: Users, href: "/users", ready: true, access: "users.view" },
+  { label: "Orders", icon: ShoppingBag, href: "/orders", ready: true, access: "orders.view" },
+  { label: "Tier Management", icon: Layers, href: "/tiers", ready: true, access: "tiers.view" },
     { label: "Country", icon: Package, href: "/country", ready: true },
     { label: "Sales", icon: Layers, href: "/sales", ready: true },
 
-  { label: "Staff", icon: UserCog, href: "/staff", ready: true },
-  { label: "Roles & Permissions", icon: ShieldCheck, href: "/roles", ready: true },
-  { label: "Settings", icon: Settings, href: "/settings", ready: true },
+  { label: "Staff", icon: UserCog, href: "/staff", ready: true, access: "staff.view" },
+  { label: "Roles & Permissions", icon: ShieldCheck, href: "/roles", ready: true, access: "roles.view" },
+  { label: "Settings", icon: Settings, href: "/settings", ready: true, access: "settings.view" },
   
 ];
 
@@ -70,6 +74,7 @@ export function Sidebar({
   onClose?: () => void;
 }) {
   const pathname = usePathname();
+  const can = useAccess();
 
   return (
     <div
@@ -86,7 +91,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex flex-col gap-1">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => !item.access || can(item.access)).map((item) => {
           const isActive =
             pathname === item.href || pathname.startsWith(item.href + "/");
 
@@ -225,6 +230,13 @@ export function Header() {
 /* ---------------- APP LAYOUT ---------------- */
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
+  const getProfile = useAuthStore((s) => s.getProfile);
+
+  // Refresh role and access on every load so the sidebar matches the current permissions.
+  useEffect(() => {
+    if (!AUTH_BYPASS) getProfile();
+  }, [getProfile]);
+
   return (
     <div className="flex min-h-screen">
       <div className="fixed inset-y-0 left-0 z-20 hidden lg:block">

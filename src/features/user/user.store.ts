@@ -39,17 +39,21 @@ export const useUserStore = create<UserStore>((set) => ({
   changePassword: async (dto) => {
     set({ changingPassword: true });
     try {
-      // TODO(api): 
-      // const res = await userApi.changePassword(dto);
-      void dto;
-            const res = await userApi.changePassword(dto);
-
+      const res = await userApi.changePassword(dto);
       set({ changingPassword: false });
-      return { success: true, message: "Password changed" };
+      // Every other device is signed out.
+      const ended = Number((res?.data as { otherSessionsEnded?: number } | undefined)?.otherSessionsEnded ?? 0);
+      return {
+        success: true,
+        message: ended
+          ? `Password changed. Signed out on ${ended} other ${ended === 1 ? "device" : "devices"}.`
+          : "Password changed",
+      };
     } catch (e: any) {
       set({ changingPassword: false });
       return {
         success: false,
+        // "Current password is incorrect" / "Choose a password different from the current one"
         message: e?.response?.data?.message ?? "Something went wrong",
       };
     }

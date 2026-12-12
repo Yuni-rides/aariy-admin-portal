@@ -16,7 +16,7 @@ type AuthStore = {
   login: (dto: LoginDto) => Promise<Result>;
   getProfile: () => Promise<Result>;
   logout: (fcmToken: string) => Promise<void>;
-  setPassword: (dto: SetPasswordDto) => Promise<Result>;
+  setPassword: (dto: SetPasswordDto) => Promise<Result & { email?: string }>;
   /** Saves new tokens after login or a refresh, and keeps the "token" cookie in step. */
   setTokens: (accessToken: string, refreshToken?: string | null) => void;
 };
@@ -63,6 +63,8 @@ export const useAuthStore = create<AuthStore>()(
             fullName: apiUser.fullName,
             role: apiUser.role,
             permissions: apiUser.permissions ?? [],
+            access: apiUser.access,
+            customRoleId: apiUser.customRoleId ?? null,
             mfaEnabled: apiUser.mfaEnabled,
             lastSignInAt: apiUser.lastSignInAt,
           };
@@ -93,6 +95,8 @@ export const useAuthStore = create<AuthStore>()(
               fullName: apiUser.fullName,
               role: apiUser.role,
               permissions: apiUser.permissions ?? [],
+              access: apiUser.access,
+              customRoleId: apiUser.customRoleId ?? null,
               mfaEnabled: apiUser.mfaEnabled,
               lastSignInAt: apiUser.lastSignInAt,
             };
@@ -126,9 +130,10 @@ export const useAuthStore = create<AuthStore>()(
         try {
           const res = await authApi.setPassword(dto);
           set({ loading: false });
-          return { success: res.status, message: res.message };
+          return { success: res.status !== false, message: res.message, email: res.data?.email };
         } catch (e: any) {
-          const message = e?.response?.data?.message ?? "Failed to set password";
+          const raw = e?.response?.data?.message ?? "Failed to set password";
+          const message = Array.isArray(raw) ? raw.join(", ") : raw;
           set({ loading: false, error: message });
           return { success: false, message };
         }

@@ -1,37 +1,16 @@
-export type PermissionAction =
-  | "VIEW"
-  | "CREATE"
-  | "EDIT"
-  | "DELETE"
-  | "APPROVE"
-  | "PUBLISH"
-  | "EXPORT"
-  | "MANAGE";
+/** Columns of the permissions table, in order. A module only has some of them. */
+export type PermissionAction = "view" | "create" | "edit" | "delete" | "approve" | "publish" | "export" | "manage";
 
-/** One per sidebar item; the sidebar and every API call follow these permissions. */
-export type ModuleKey =
-  | "DASHBOARD"
-  | "CATEGORIES"
-  | "SELLERS"
-  | "PRODUCTS"
-  | "USERS"
-  | "ORDERS"
-  | "REFUNDS"
-  | "SUPPORT"
-  | "PAYOUTS"
-  | "RECONCILIATION"
-  | "REPORTS"
-  | "TIERS"
-  | "STAFF"
-  | "ROLES"
-  | "AUDIT_LOG"
-  | "PERSONAL_DATA"
-  | "SETTINGS";
-
-export type PermissionMatrix = Partial<Record<ModuleKey, PermissionAction[]>>;
+/** A row of the permissions table, from GET /admin/roles `modules`. */
+export type PermissionModule = {
+  key: string;
+  name: string;
+  /** action → what it allows (tooltip). Missing actions show "—". */
+  actions: Partial<Record<PermissionAction, string>>;
+};
 
 export type Role = {
-  /** Built-in roles: the role key (CSR, ADMIN…). Custom roles: the server uuid. Used in API paths. */
+  /** Built-in roles: the role key (CSR, ADMIN…). Custom roles: the server id. Used in API paths and staff dropdowns. */
   id: string;
   /** API "role": SUPER_ADMIN | ADMIN | … | CUSTOM */
   key: string;
@@ -41,13 +20,11 @@ export type Role = {
   isSystem: boolean;
   /** False for Super admin: its permissions can't be changed. */
   editable: boolean;
-  permissions: PermissionMatrix;
-  /** Permission strings this UI doesn't know yet; sent back unchanged so a save never drops them. */
-  unknownPermissions: string[];
-  staffCount: number;
+  /** "module.action" keys, e.g. "products.approve". */
+  permissions: string[];
+  permissionCount: number;
   summary?: string;
-  updatedBy?: string | null;
-  updatedAt?: string | null;
+  staffCount: number;
 };
 
 export type CreateRoleDto = {
@@ -84,7 +61,8 @@ export type RolesResponse = {
   data: { roles: ApiRole[]; modules: ApiModule[] };
 };
 
-export type SaveRolePermissionsDto = { permissions: string[] };
+/** PUT /admin/roles/:role. name / description only for custom roles (rename). */
+export type SaveRoleDto = { permissions: string[]; name?: string; description?: string };
 
 export type CreateRoleApiDto = {
   name: string;
@@ -96,5 +74,5 @@ export type RoleActionResponse = {
   status: boolean;
   code: string;
   message: string;
-  data?: Partial<ApiRole> | null;
+  data?: (Partial<ApiRole> & { deleted?: boolean }) | null;
 };
