@@ -44,6 +44,7 @@ bannersError: string | null;
   createBanner: (dto: CreateBannerDto) => Promise<Result & { id?: string }>;
   updateBanner: (id: string, dto: Partial<CreateBannerDto> & { isActive?: boolean }) => Promise<Result>;
   deleteBanner: (bannerId: string) => Promise<Result>;
+  toggleBannerStatus: (id: string, currentActive: boolean) => Promise<Result>;
 };
 // const actorName = () => {
 //   const user = useAuthStore.getState().user;
@@ -269,6 +270,43 @@ deleteBanner: async (bannerId) => {
   } catch (e: any) {
     const message =
       e?.response?.data?.message ?? e?.message ?? "Failed to delete banner";
+    set({ saving: false, error: message });
+    return { success: false, message };
+  }
+},
+
+
+
+toggleBannerStatus: async (id, currentActive) => {
+  const nextActive = !currentActive;
+  set({ saving: true, error: null });
+
+  try {
+    const res = await BannersApi.toggleBannerStatus(id, nextActive);
+
+    set((s) => ({
+      banners: s.banners.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              isActive: nextActive,
+              live: nextActive,
+            }
+          : b,
+      ),
+      saving: false,
+    }));
+
+    return {
+      success: true,
+      message:
+        res?.message ??
+        res?.data?.message ??
+        `Banner marked ${nextActive ? "active" : "inactive"}`,
+    };
+  } catch (e: any) {
+    const message =
+      e?.response?.data?.message ?? e?.message ?? "Failed to update banner status";
     set({ saving: false, error: message });
     return { success: false, message };
   }

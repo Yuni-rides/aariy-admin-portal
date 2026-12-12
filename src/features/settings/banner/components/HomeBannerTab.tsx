@@ -110,7 +110,7 @@ export function HomeBannerTab({ stamp, saving }: HomeBannerTabProps) {
   const [productSearch, setProductSearch] = useState("");
 
   // Brand-specific products state (for BRAND mode)
-  const [brandProducts, setBrandProducts] = useState<Product[]>([]);
+  // const [brandProducts, setBrandProducts] = useState<Product[]>([]);
   const [loadingBrandProducts, setLoadingBrandProducts] = useState(false);
 
   const { sellers: storeSellers, fetchSellers } = useSellersStore();
@@ -129,7 +129,8 @@ products: catalogProducts,
     updateBanner,
     deleteBanner,
     fetchBannerProducts,
-    clearBannerProducts
+    clearBannerProducts,
+    toggleBannerStatus
   } = useBannerStore();
 
   useEffect(() => {
@@ -296,7 +297,7 @@ products: catalogProducts,
   const openNewForm = () => {
     setEditingBanner(null);
     setProductSearch("");
-    setBrandProducts([]);
+    // setBrandProducts([]);
     setForm(EMPTY_FORM);
     setShowEditor(true);
   };
@@ -383,6 +384,13 @@ products: catalogProducts,
       return;
     }
 
+
+
+
+
+
+    
+
     let dto: CreateBannerDto;
 
     if (form.mode === "PROMOTIONAL") {
@@ -443,7 +451,7 @@ products: catalogProducts,
     if (res.success) {
       setEditingBanner(null);
       setForm(EMPTY_FORM);
-      setBrandProducts([]);
+      // setBrandProducts([]);
       fetchBanners({ market: "PK", page: 1, limit: 20 });
     }
   };
@@ -620,6 +628,7 @@ products: catalogProducts,
               )}
 
               {/* Banner Type Switcher */}
+              {!editingBanner && (
               <div className="flex rounded-[10px] border bg-muted p-0.5">
                 <button
                   type="button"
@@ -646,6 +655,7 @@ products: catalogProducts,
                   Brand
                 </button>
               </div>
+              )}
             </div>
           </div>
 

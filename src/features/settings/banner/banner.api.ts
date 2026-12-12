@@ -44,4 +44,9 @@ deleteBanner: async (bannerId: string) => {
   const res = await http.delete(`/admin/banners/${bannerId}`);
   return res.data;
 },
+
+toggleBannerStatus: async (id: string, isActive: boolean) => {
+  const res = await http.patch(`/admin/banners/${id}/status`, { isActive });
+  return res.data;
+},
 };
