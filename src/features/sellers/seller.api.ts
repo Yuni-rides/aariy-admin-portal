@@ -226,6 +226,7 @@ getSellerById: async (
             url: doc.url ?? doc.fileUrl ?? doc.file?.url ?? null,
           }))
         : [],
+        brands:d.brands
     };
 
     return {

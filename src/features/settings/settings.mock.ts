@@ -33,30 +33,30 @@ const PLACEHOLDER_HERO =
     '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9A27E"/><stop offset="1" stop-color="#5B3A2E"/></linearGradient></defs><rect width="1600" height="700" fill="url(#g)"/></svg>',
   );
 
-export const HOME_BANNER_MOCK: HomeBanner = {
-  autoFillSales: true,
-  rotateSeconds: 6,
-  slides: [
-    {
-      id: "slide-maria",
-      sellerId: "maria-b",
-      heroImageUrl: PLACEHOLDER_HERO,
-      productIds: [],
-      startsAt: null,
-      endsAt: null,
-      isActive: true,
-    },
-    {
-      id: "slide-zarveen",
-      sellerId: "zarveen-couture",
-      heroImageUrl: PLACEHOLDER_HERO,
-      productIds: ["p-b1", "p-b2", "p-b3", "p-b4"],
-      startsAt: "2026-11-05",
-      endsAt: "2026-11-30",
-      isActive: true,
-    },
-  ],
-};
+// export const HOME_BANNER_MOCK: HomeBanner = {
+//   autoFillSales: true,
+//   rotateSeconds: 6,
+//   slides: [
+//     {
+//       id: "slide-maria",
+//       sellerId: "maria-b",
+//       heroImageUrl: PLACEHOLDER_HERO,
+//       productIds: [],
+//       startsAt: null,
+//       endsAt: null,
+//       isActive: true,
+//     },
+//     {
+//       id: "slide-zarveen",
+//       sellerId: "zarveen-couture",
+//       heroImageUrl: PLACEHOLDER_HERO,
+//       productIds: ["p-b1", "p-b2", "p-b3", "p-b4"],
+//       startsAt: "2026-11-05",
+//       endsAt: "2026-11-30",
+//       isActive: true,
+//     },
+//   ],
+// };
 
 const placeholder = (title: string) =>
   `## ${title}\n\n[Page content, written or pasted by staff. Text for legal pages comes from counsel.]`;

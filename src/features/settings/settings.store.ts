@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useAuthStore } from "@/features/auth/auth.store";
 import { EditStamp, HomeBanner, Policies, SavePageDto, StoreInfo, StorefrontPage } from "./settings.types";
-import { HOME_BANNER_MOCK, PAGES_MOCK, POLICIES_MOCK, STAMPS_MOCK, STORE_INFO_MOCK } from "./settings.mock";
+import { PAGES_MOCK, POLICIES_MOCK, STAMPS_MOCK, STORE_INFO_MOCK } from "./settings.mock";
 import {
   validateBanner,
   MAX_CONFIRMATION_TIMEOUT_HOURS,
@@ -9,6 +9,7 @@ import {
   SLUG_PATTERN,
   validateStoreInfo,
 } from "./settings.helpers";
+import { Product } from "../products/products.types";
 
 type Result = { success: boolean; message: string };
 
@@ -21,7 +22,13 @@ type SettingsStore = {
   policies: Policies | null;
   stamps: Record<"storeInfo" | "policies" | "homeBanner", EditStamp> | null;
   pages: StorefrontPage[];
-  homeBanner: HomeBanner | null;
+
+
+
+
+
+
+
 
   fetchSettings: () => Promise<void>;
   saveStoreInfo: (info: StoreInfo) => Promise<Result>;
@@ -30,7 +37,8 @@ type SettingsStore = {
   savePage: (dto: SavePageDto, publish: boolean, id?: string) => Promise<Result & { id?: string }>;
   unpublishPage: (id: string) => Promise<Result>;
   deletePage: (id: string) => Promise<Result>;
-  saveHomeBanner: (banner: HomeBanner) => Promise<Result>;
+  // saveHomeBanner: (banner: HomeBanner) => Promise<Result>;
+
 };
 
 const actorName = () => {
@@ -61,7 +69,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         policies: POLICIES_MOCK,
         stamps: STAMPS_MOCK,
         pages: PAGES_MOCK,
-        homeBanner: HOME_BANNER_MOCK,
+        // homeBanner: HOME_BANNER_MOCK,
         loaded: true,
         loading: false,
       });
@@ -171,12 +179,15 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     return { success: true, message: `${page.title} deleted` };
   },
 
-  saveHomeBanner: async (banner) => {
-    if (Object.keys(validateBanner(banner)).length)
-      return { success: false, message: "Check the highlighted fields" };
-    set({ saving: true });
-    // TODO(api): await settingsApi.updateHomeBanner(banner);
-    set((s) => ({ homeBanner: banner, stamps: { ...s.stamps!, homeBanner: stamp() }, saving: false }));
-    return { success: true, message: "Home banner saved. It updates on the storefront right away." };
-  },
+  // saveHomeBanner: async (banner) => {
+  //   if (Object.keys(validateBanner(banner)).length)
+  //     return { success: false, message: "Check the highlighted fields" };
+  //   set({ saving: true });
+  //   // TODO(api): await settingsApi.updateHomeBanner(banner);
+  //   set((s) => ({ homeBanner: banner, stamps: { ...s.stamps!, homeBanner: stamp() }, saving: false }));
+  //   return { success: true, message: "Home banner saved. It updates on the storefront right away." };
+  // },
+
+  
+
 }));

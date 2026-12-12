@@ -1,3 +1,5 @@
+import { Product } from "../products/products.types";
+
 export type SettingsTab = "STORE_INFO" | "POLICIES" | "PAGES" | "HOME_BANNER";
 
 export type PageStatus = "DRAFT" | "PUBLISHED";

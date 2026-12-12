@@ -501,9 +501,7 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <FieldLabel htmlFor="p-category" required>
-                Category (last level)
-              </FieldLabel>
+          
               <ProductCategoryField
                 categories={categories}
                 value={form.categoryId}

@@ -88,10 +88,12 @@ getProducts: async (
     if (filter?.sellerId) params.sellerId = filter.sellerId;
     if (filter?.categoryId) params.categoryId = filter.categoryId;
     if (search?.trim()) params.search = search.trim();
-
+console.log("Get Products" ,search)
     const res = await http.get<GetProductsResponse>("/admin/products", {
       params,
     });
+    console.log("Get Products" ,res.data)
+
     return res.data;
   },
 
