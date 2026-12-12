@@ -10,11 +10,19 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { useAccess } from "@/features/auth/useAccess";
 import { useRolesStore } from "../roles.store";
-import { PermissionMatrix } from "../roles.types";
-
 import { RoleFormDialog } from "./RoleFormDialog";
-import { ACTIONS, countPermissions, hasPermission, MODULES, moduleState, samePermissions, setModuleAll, summarizePermissions, togglePermission } from "../roles.helpers";
+import {
+  ACTIONS,
+  MONEY_MODULES,
+  SENSITIVE_MODULES,
+  moduleState,
+  permKey,
+  samePermissions,
+  setModuleAll,
+  togglePermission,
+} from "../roles.helpers";
 
 type Result = { success: boolean; message: string };
 type ConfirmAction = "delete" | "reset" | null;
@@ -22,6 +30,7 @@ type ConfirmAction = "delete" | "reset" | null;
 export default function RolesPage() {
   const {
     roles,
+    modules,
     loading,
     error,
     saving,
@@ -33,9 +42,11 @@ export default function RolesPage() {
     deleteRole,
   } = useRolesStore();
 
+  const can = useAccess();
+  const canManage = can("roles.manage");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** Unsaved edits, per role id. */
-  const [drafts, setDrafts] = useState<Record<string, PermissionMatrix>>({});
+  /** Unsaved edits, per role id ("module.action" keys). */
+  const [drafts, setDrafts] = useState<Record<string, string[]>>({});
   const [roleDialog, setRoleDialog] = useState<"new" | "edit" | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
 
@@ -48,8 +59,10 @@ export default function RolesPage() {
   }, [roles, selectedId]);
 
   const role = roles.find((r) => r.id === selectedId);
-  const readOnly = !!role && !role.editable;
-  const matrix = role ? drafts[role.id] ?? role.permissions : {};
+  const locked = !!role && !role.editable;
+  const readOnly = locked || !canManage;
+  const matrix: string[] = role ? drafts[role.id] ?? role.permissions : [];
+  const draftChanged = !!role && !!drafts[role.id] && !samePermissions(role.permissions, drafts[role.id]);
 
   const changed = useMemo(
     () =>
@@ -80,7 +93,7 @@ export default function RolesPage() {
     return res;
   };
 
-  const edit = (next: PermissionMatrix) => {
+  const edit = (next: string[]) => {
     if (!role || readOnly) return;
     setDrafts((d) => ({ ...d, [role.id]: next }));
   };
@@ -104,7 +117,7 @@ export default function RolesPage() {
       }
       return;
     }
-    const res = notify(await deleteRole(role.id, role.staffCount));
+    const res = notify(await deleteRole(role.id));
     if (res.success) {
       setConfirmAction(null);
       dropDraft(role.id);
@@ -140,7 +153,8 @@ export default function RolesPage() {
             </>
           )}
           <Button
-            disabled={!changedCount || saving}
+            disabled={!canManage || !changedCount || saving}
+            title={canManage ? undefined : "Your role can't change permissions"}
             className="min-h-11 cursor-pointer rounded-[10px]"
             onClick={save}
           >
@@ -171,6 +185,7 @@ export default function RolesPage() {
             )}
           </button>
         ))}
+        {canManage && (
         <button
           type="button"
           aria-label="New role"
@@ -180,6 +195,7 @@ export default function RolesPage() {
         >
           <Plus className="h-4 w-4" />
         </button>
+        )}
       </div>
 
       {error && !roles.length ? (
@@ -198,12 +214,8 @@ export default function RolesPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[15px] font-semibold">{role.name}</h2>
-                {role.isSystem ? (
-                  <StatusBadge tone="neutral">Built-in</StatusBadge>
-                ) : (
-                  <StatusBadge tone="info">Custom</StatusBadge>
-                )}
-                {readOnly && (
+                {role.isSystem && <StatusBadge tone="neutral">Built-in</StatusBadge>}
+                {locked && (
                   <StatusBadge tone="neutral">
                     <Lock className="mr-1 inline h-3 w-3" /> Locked
                   </StatusBadge>
@@ -211,14 +223,15 @@ export default function RolesPage() {
               </div>
               {role.description && <p className="text-[13px] text-muted-foreground">{role.description}</p>}
               <p className="mt-1 text-[13px] text-muted-foreground">
-                {countPermissions(matrix)} permissions · {summarizePermissions(role.id, matrix)} ·{" "}
+                {draftChanged ? `${matrix.length} permissions (not saved)` : `${role.permissionCount} permissions`}
+                {role.summary ? ` · ${role.summary}` : ""} ·{" "}
                 <Link href="/staff" className="text-primary hover:underline">
-                  {holders} {holders === 1 ? "staff member" : "staff"}
+                  {holders} {holders === 1 ? "staff member" : "staff members"}
                 </Link>
               </p>
             </div>
             <div className="flex gap-2">
-              {role.isSystem && role.editable && (
+              {canManage && role.isSystem && role.editable && (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -229,7 +242,7 @@ export default function RolesPage() {
                   <RotateCcw /> Reset to default
                 </Button>
               )}
-              {!role.isSystem && (
+              {canManage && !role.isSystem && (
                 <>
                   <Button
                     variant="secondary"
@@ -252,17 +265,15 @@ export default function RolesPage() {
             </div>
           </div>
 
-          {readOnly && (
+          {locked && (
             <p className="rounded-[10px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-              {role.name} always has every permission. It can&apos;t be changed.
+              {role.key === "SUPER_ADMIN" ? "Super admin" : role.name} always has every permission. It can&apos;t be
+              changed.
             </p>
           )}
-
-          {role.unknownPermissions.length > 0 && (
+          {!locked && !canManage && (
             <p className="rounded-[10px] bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-              This role also has {role.unknownPermissions.length} permission
-              {role.unknownPermissions.length === 1 ? "" : "s"} this screen doesn&apos;t show yet (
-              {role.unknownPermissions.join(", ")}). They are kept when you save.
+              You can view these permissions. Changing them needs the Roles: Manage permission.
             </p>
           )}
 
@@ -284,8 +295,8 @@ export default function RolesPage() {
                 </tr>
               </thead>
               <tbody>
-                {MODULES.map((mod) => {
-                  const state = moduleState(matrix, mod.key);
+                {modules.map((mod) => {
+                  const state = moduleState(matrix, mod);
                   return (
                     <tr key={mod.key} className="border-t">
                       <td className="px-2 py-2.5">
@@ -293,17 +304,17 @@ export default function RolesPage() {
                           <Checkbox
                             checked={state === "all" ? true : state === "some" ? "indeterminate" : false}
                             disabled={readOnly || saving}
-                            onCheckedChange={() => edit(setModuleAll(matrix, mod.key, state !== "all"))}
-                            aria-label={`All ${mod.label} permissions`}
+                            onCheckedChange={() => edit(setModuleAll(matrix, mod, state !== "all"))}
+                            aria-label={`All ${mod.name} permissions`}
                             className="h-4 w-4 rounded"
                           />
-                          <span className="font-medium">{mod.label}</span>
-                          {mod.sensitive && (
+                          <span className="font-medium">{mod.name}</span>
+                          {SENSITIVE_MODULES.has(mod.key) && (
                             <span title="Sensitive: controls who can do what, or shows personal data">
                               <ShieldAlert className="h-3.5 w-3.5 text-[#8A5A00]" />
                             </span>
                           )}
-                          {mod.money && (
+                          {MONEY_MODULES.has(mod.key) && (
                             <span title="Moves money. Keep this to the Finance role.">
                               <Banknote className="h-3.5 w-3.5 text-[#1F7A4D]" />
                             </span>
@@ -311,17 +322,17 @@ export default function RolesPage() {
                         </label>
                       </td>
                       {ACTIONS.map((a) => {
-                        const applies = mod.actions.includes(a.key);
+                        const hint = mod.actions[a.key];
                         return (
                           <td key={a.key} className="px-2 py-2.5">
                             <div className="flex items-center justify-center">
-                              {applies ? (
+                              {hint !== undefined ? (
                                 <Checkbox
-                                  checked={hasPermission(matrix, mod.key, a.key)}
+                                  checked={matrix.includes(permKey(mod.key, a.key))}
                                   disabled={readOnly || saving}
-                                  onCheckedChange={() => edit(togglePermission(matrix, mod.key, a.key))}
-                                  aria-label={`${mod.label}: ${a.label}`}
-                                  title={mod.hints?.[a.key]}
+                                  onCheckedChange={() => edit(togglePermission(matrix, mod, a.key))}
+                                  aria-label={`${mod.name}: ${a.label}`}
+                                  title={hint}
                                   className="h-5 w-5 rounded"
                                 />
                               ) : (
@@ -374,7 +385,7 @@ export default function RolesPage() {
                 holders ? `. ${holders} staff with this role are affected on their next request` : ""
               }.${role && changed[role.id] ? " Your unsaved edits to it are discarded too." : ""}`
             : holders
-              ? `${holders} staff still have this role. Move them to another role on the Staff page first.`
+              ? `${holders} staff ${holders === 1 ? "member has" : "members have"} this role. Give them another role on the Staff page first.`
               : "This can't be undone."
         }
         confirmLabel={confirmAction === "reset" ? "Reset role" : "Delete role"}

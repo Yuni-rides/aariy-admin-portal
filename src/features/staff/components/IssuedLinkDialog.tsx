@@ -41,7 +41,7 @@ export function IssuedLinkDialog({ link, onClose }: IssuedLinkDialogProps) {
             <p className="mt-1 text-sm text-muted-foreground">
               Send this to {link.staffName} ({link.email}) only.{" "}
               {link.kind === "SETUP"
-                ? "They use it to set a password and turn on sign-in."
+                ? "It was also emailed to them. They use it to set a password, then log in."
                 : "They use it to choose a new password."}
             </p>
           </div>

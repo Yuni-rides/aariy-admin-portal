@@ -257,7 +257,7 @@ export default function ProfilePage() {
                 ))}
               </div>
               <p className="text-[13px] text-muted-foreground">
-                At least 8 characters, with letters and numbers.
+                8 to 72 characters, with at least 1 letter and 1 number. You are signed out on your other devices.
               </p>
               <div>
                 <Button

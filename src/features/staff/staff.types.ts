@@ -65,7 +65,9 @@ export type StaffWithoutTwoStep = {
 export type GetStaffParams = {
   page?: number;
   limit?: number;
-  status?: string;
+  status?: StaffStatus | "";
+  /** Built-in role key or custom role id. */
+  role?: string;
   search?: string;
 };
 
@@ -128,4 +130,12 @@ export type IssueStaffLinkApiResponse = {
   code: string;
   message: string;
   data: IssueStaffLinkData;
+};
+
+/** Role change, deactivate and reactivate all answer with the changed fields. */
+export type StaffActionApiResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data: Partial<Pick<StaffMember, "id" | "role" | "customRoleId" | "roleName" | "status">>;
 };
