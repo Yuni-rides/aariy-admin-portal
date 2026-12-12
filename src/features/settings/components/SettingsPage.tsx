@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useSettingsStore } from "../settings.store";
 import { SettingsTab } from "../settings.types";
 import { SETTINGS_TABS } from "../settings.helpers";
-import { HomeBannerTab } from "./HomeBannerTab";
+import { HomeBannerTab } from "../banner/components/HomeBannerTab";
 import { PagesTab } from "./PagesTab";
 import { PoliciesForm } from "./PoliciesForm";
 import { StoreInfoForm } from "./StoreInfoForm";

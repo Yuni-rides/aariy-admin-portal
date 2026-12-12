@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Switch } from "@/components/ui/Switch";
-import { formatPKR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import { mediaApi } from "@/shared/api/media.api";
@@ -18,20 +17,19 @@ import { useProductsStore } from "@/features/products/products.store";
 import { getProductPrice } from "@/features/products/products.helpers";
 import { Seller } from "@/features/sellers/sellers.types";
 import { useSellersStore } from "@/features/sellers/sellers.store";
-import { BannersApi } from "../settings.api";
-import { useSettingsStore } from "../settings.store";
 import {
   AdminBannerItem,
   CreateBannerDto,
   EditStamp,
-} from "../settings.types";
+} from "../banner.types";
 import {
   MAX_BANNER_PRODUCTS,
   brandUrl,
   formatStamp,
   isSaleRunning,
-} from "../settings.helpers";
+} from "../../settings.helpers";
 import { Product } from "@/features/products/products.types";
+import { useBannerStore } from "../banner.store";
 
 type HomeBannerTabProps = {
   stamp?: EditStamp;
@@ -132,7 +130,7 @@ products: catalogProducts,
     deleteBanner,
     fetchBannerProducts,
     clearBannerProducts
-  } = useSettingsStore();
+  } = useBannerStore();
 
   useEffect(() => {
     fetchSellers({ status: "APPROVED", page: 1, limit: 100 });
@@ -388,15 +386,7 @@ products: catalogProducts,
     let dto: CreateBannerDto;
 
     if (form.mode === "PROMOTIONAL") {
-      // if (!form.url.trim()) {
-      //   toast({
-      //     variant: "destructive",
-      //     title: "URL required",
-      //     description:
-      //       "Please enter a destination URL for the promotional banner.",
-      //   });
-      //   return;
-      // }
+
 
       dto = {
         bannerType: "PROMOTIONAL",

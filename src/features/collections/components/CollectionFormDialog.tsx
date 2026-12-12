@@ -258,7 +258,7 @@ export function CollectionFormDialog({ open, collection, saving, onClose, onSave
             <div className="grid h-16 w-16 flex-none place-items-center overflow-hidden rounded-lg border border-[#EADFD8] bg-[#FBF8F6] text-[#A9461F]">
               {form.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={form.image} alt="Collection image" className="h-full w-full object-cover" />
+                <img src={`${process.env.NEXT_PUBLIC_MEDIA_BASE_URL}${form.imageKey}`}  alt="Collection image" className="h-full w-full object-cover" />
               ) : uploading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
