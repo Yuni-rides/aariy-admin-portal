@@ -1,4 +1,5 @@
 import { Product } from "@/features/products/products.types";
+import { BRAND } from "zod";
 export type EditStamp = { updatedBy: string; updatedAt: string };
 
 export type BannerProductsParams = {
@@ -13,27 +14,27 @@ export type BannerKind = "PROMOTIONAL" | "BRAND";
 
 export type CreateBannerDto =
   | {
-      bannerType: "PROMOTIONAL";
-      title: string;
-      subtitle?: string;
-      imageKey: string;
-      linkType: "URL";
-      productIds: string[];
-      ctaLabel?: string;
-      market: string;
-    }
+    bannerType: "PROMOTIONAL";
+    title: string;
+    subtitle?: string;
+    imageKey: string;
+    linkType: "URL";
+    productIds: string[];
+    ctaLabel?: string;
+    market: string;
+  }
   | {
-      bannerType?: "BRAND";
-      title: string;
-      subtitle?: string;
-      imageKey: string;
-      linkType: "BRAND";
-      brandId: string;
-      productIds: string[];
-      ctaLabel?: string;
-      sortOrder?: number;
-      market: string;
-    };
+    bannerType?: "BRAND";
+    title: string;
+    subtitle?: string;
+    imageKey: string;
+    linkType: "BRAND";
+    brandId: string;
+    productIds: string[];
+    ctaLabel?: string;
+    sortOrder?: number;
+    market: string;
+  };
 export type BannersListParams = {
   market?: string;
   page?: number;
@@ -78,6 +79,7 @@ export type AdminBannerItem = {
   imageKey?: string | null;
   mobileImageKey?: string | null;
   brandId?: string | null;
+
   categoryId?: string | null;
   collectionId?: string | null;
   productId?: string | null;
@@ -88,4 +90,16 @@ export type AdminBannerItem = {
   startsAt?: string | null;
   endsAt?: string | null;
   live?: boolean;
+  brand?: Brand
 };
+
+
+
+type Brand = {
+  id: string;
+  name: string,
+  slug?: string,
+  status?: string,
+  logo?: string
+
+}

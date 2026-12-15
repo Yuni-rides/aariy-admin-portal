@@ -76,3 +76,9 @@ export type RoleActionResponse = {
   message: string;
   data?: (Partial<ApiRole> & { deleted?: boolean }) | null;
 };
+
+
+export type PermissionFormDto = {
+  key: string;
+  moduleName: string;
+};

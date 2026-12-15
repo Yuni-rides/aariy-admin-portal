@@ -4,6 +4,7 @@ import {
   ChangePasswordResponse,
 
 } from "./user.types";
+import { ProfileResponse, UpdateStaffDto } from "../auth/auth.types";
 
 export const userApi = {
   changePassword: async (payload: ChangePasswordDto): Promise<ChangePasswordResponse> => {
@@ -14,5 +15,10 @@ export const userApi = {
   },
 
 
+  updateProfile: async (payload: UpdateStaffDto): Promise<ProfileResponse> => {
+    const res = await http.patch<ProfileResponse>("admin/auth/me",payload);
 
+    console.log(res.data,"[updateProfile]")
+    return res.data;
+  },
 }

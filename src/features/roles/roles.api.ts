@@ -1,5 +1,5 @@
 import { http } from "@/shared/api/http";
-import { ApiRole, CreateRoleApiDto, Role, RoleActionResponse, RolesResponse, SaveRoleDto } from "./roles.types";
+import { ApiRole, CreateRoleApiDto, PermissionFormDto, Role, RoleActionResponse, RolesResponse, SaveRoleDto } from "./roles.types";
 
 export const mapRole = (r: ApiRole): Role => ({
   // Built-in roles come with id: null; their key is what the API paths use.
@@ -49,4 +49,11 @@ export const rolesApi = {
     const res = await http.delete<RoleActionResponse>(`/admin/roles/${encodeURIComponent(id)}`);
     return res.data;
   },
+
+
+  createPermission: (dto: PermissionFormDto) =>
+  http.post("/admin/permissions", dto).then((r) => r.data),
+
+updatePermission: (permId: string, dto: PermissionFormDto) =>
+  http.patch(`/admin/permissions/${permId}`, dto).then((r) => r.data),
 };

@@ -22,6 +22,13 @@ type RolesStore = {
   createRole: (dto: CreateRoleDto) => Promise<Result & { id?: string }>;
   updateRoleDetails: (id: string, dto: { name: string; description?: string }) => Promise<Result>;
   deleteRole: (id: string) => Promise<Result>;
+
+
+  createPermission: (dto: { key: string; moduleName: string }) => Promise<Result>;
+updatePermission: (
+  permId: string,
+  dto: { key: string; moduleName: string },
+) => Promise<Result>;
 };
 
 const validName = (roles: Role[], name: string, selfId?: string): string | null => {
@@ -176,4 +183,58 @@ export const useRolesStore = create<RolesStore>((set, get) => ({
       set({ saving: false });
     }
   },
+
+
+
+
+
+
+  createPermission: async (dto) => {
+  const key = dto.key.trim();
+  const moduleName = dto.moduleName.trim();
+  if (!key) return { success: false, message: "Permission key is required" };
+  if (!moduleName) return { success: false, message: "Module name is required" };
+
+  set({ saving: true });
+  try {
+    const res = await rolesApi.createPermission({ key, moduleName });
+    await get().fetchRoles(true);
+    return {
+      success: true,
+      message: res?.message || "Permission added",
+    };
+  } catch (e) {
+    return {
+      success: false,
+      message: apiErrorMessage(e, "Couldn't create permission"),
+    };
+  } finally {
+    set({ saving: false });
+  }
+},
+
+updatePermission: async (permId, dto) => {
+  if (!permId) return { success: false, message: "Permission ID is required" };
+  const key = dto.key.trim();
+  const moduleName = dto.moduleName.trim();
+  if (!key) return { success: false, message: "Permission key is required" };
+  if (!moduleName) return { success: false, message: "Module name is required" };
+
+  set({ saving: true });
+  try {
+    const res = await rolesApi.updatePermission(permId, { key, moduleName });
+    await get().fetchRoles(true);
+    return {
+      success: true,
+      message: res?.message || "Permission updated",
+    };
+  } catch (e) {
+    return {
+      success: false,
+      message: apiErrorMessage(e, "Couldn't update permission"),
+    };
+  } finally {
+    set({ saving: false });
+  }
+},
 }));

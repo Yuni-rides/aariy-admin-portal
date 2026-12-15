@@ -23,6 +23,7 @@ import {
   setModuleAll,
   togglePermission,
 } from "../roles.helpers";
+import { PermissionFormDialog } from "./AddPermissionDialog";
 
 type Result = { success: boolean; message: string };
 type ConfirmAction = "delete" | "reset" | null;
@@ -40,6 +41,8 @@ export default function RolesPage() {
     createRole,
     updateRoleDetails,
     deleteRole,
+    createPermission,
+  updatePermission,
   } = useRolesStore();
 
   const can = useAccess();
@@ -49,6 +52,15 @@ export default function RolesPage() {
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
   const [roleDialog, setRoleDialog] = useState<"new" | "edit" | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
+
+
+  type PermissionDialogState =
+  | { mode: "new" }
+  | { mode: "edit"; id: string; key: string; moduleName: string }
+  | null;
+
+const [permissionDialog, setPermissionDialog] =
+  useState<PermissionDialogState>(null);
 
   useEffect(() => {
     fetchRoles();
@@ -276,6 +288,19 @@ export default function RolesPage() {
               You can view these permissions. Changing them needs the Roles: Manage permission.
             </p>
           )}
+{role.key === "SUPER_ADMIN" ?
+            <Button
+            
+                      className="min-h-11 w-3xs cursor-pointer rounded-[10px] bg-black"
+
+          type="button"
+     
+          aria-label="New permssion"
+onClick={() => setPermissionDialog({ mode: "new" })}          title=""
+        >
+          <Plus className="h-4 w-4" /> Add Permission
+        </Button>:<span></span>
+}
 
           {/* Matrix */}
           <div className="overflow-x-auto">
@@ -392,6 +417,24 @@ export default function RolesPage() {
         onClose={() => setConfirmAction(null)}
         onConfirm={runConfirm}
       />
+
+<PermissionFormDialog
+  open={permissionDialog !== null}
+  permissionId={
+    permissionDialog?.mode === "edit" ? permissionDialog.id : undefined
+  }
+  initialKey={permissionDialog?.mode === "edit" ? permissionDialog.key : ""}
+  initialModuleName={
+    permissionDialog?.mode === "edit" ? permissionDialog.moduleName : ""
+  }
+  saving={saving}
+  onClose={() => setPermissionDialog(null)}
+  onSubmit={async (dto, permId) => {
+    return permId
+      ? notify(await updatePermission(permId, dto))
+      : notify(await createPermission(dto));
+  }}
+/>
     </div>
   );
 }

@@ -148,10 +148,7 @@ export default function ProfilePage() {
               <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span>{user?.phone || "No phone added"}</span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span>Super admin portal access</span>
-            </div>
+          
           </div>
 
           <Button
