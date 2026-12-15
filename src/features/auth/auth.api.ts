@@ -1,5 +1,6 @@
 import { http } from "@/shared/api/http";
 import {
+  AuthUser,
   LoginDto,
   LoginResponse,
   
@@ -8,6 +9,7 @@ import {
   SetPasswordDto,
   
   SetPasswordResponse,
+  UpdateStaffDto,
 } from "./auth.types";
 
 export const authApi = {
@@ -25,6 +27,9 @@ export const authApi = {
     console.log(res.data,"[get Profile]")
     return res.data;
   },
+
+
+  
 
   logout: async (payload: {
     fcmToken: string;

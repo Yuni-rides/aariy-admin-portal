@@ -70,6 +70,10 @@ export type Staff = {
     firstName?:string | "";
     lastName?:string | "";
 };
+
+
+export type UpdateStaffDto = Partial<AuthUser>;
+
 export type LoginResponse = {
   status: boolean;
   code: string;

@@ -12,6 +12,7 @@ export const ACTIONS: { key: PermissionAction; label: string }[] = [
   { key: "publish", label: "Publish" },
   { key: "export", label: "Export" },
   { key: "manage", label: "Manage" },
+  
 ];
 
 /** Modules that decide who can do what, or show personal data. */

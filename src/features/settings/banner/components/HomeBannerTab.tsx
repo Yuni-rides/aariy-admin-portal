@@ -46,11 +46,13 @@ type BannerFormState = {
   previewUrl: string | null;
   // url: string;
   productIds: string[];
-  sellerId: string;
+  // sellerId: string;
   sortOrder: string;
   ctaLabel: string;
   market: string;
   isActive: boolean;
+ brandId: string;     // ← sellerId ki jagah
+  brandName: string;   //
 };
 
 const EMPTY_FORM: BannerFormState = {
@@ -61,23 +63,20 @@ const EMPTY_FORM: BannerFormState = {
   previewUrl: null,
   // url: "",
   productIds: [],
-  sellerId: "",
+  // sellerId: "",
   sortOrder: "1",
   ctaLabel: "Shop now",
   market: "PK",
   isActive: true,
+  brandId: "",
+  brandName: "",
 };
 
 const labelClass = "mb-1.5 block text-[13px] font-normal text-muted-foreground";
 
 const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
 
-const getSafeProductPrice = (p: any): number => {
-  if (typeof p?.priceMinor === "number") return p.priceMinor / 100;
-  if (typeof p?.price === "number") return p.price;
-  const fallback = getProductPrice?.(p);
-  return typeof fallback === "number" && Number.isFinite(fallback) ? fallback : 0;
-};
+
 
 const resolveMediaSrc = (keyOrUrl?: string | null): string | null => {
   if (!keyOrUrl) return null;
@@ -143,24 +142,28 @@ products: catalogProducts,
     [storeSellers],
   );
 
-  const sellerOptions = useMemo(
-    () =>
-      approvedSellers.map((s) => ({
-        value: s.id,
-        label: s.name + (isSaleRunning(s) ? " · on sale" : ""),
-      })),
-    [approvedSellers],
-  );
+ const brandOptions = useMemo(() => {
+  const list = approvedSellers.flatMap((s) => {
+    const b = brandOf(s);
+    if (!b) return []; // a seller without a brand can't have a brand banner
+    return [{ value: b.id, label: (b.name ?? s.name) + (isSaleRunning(s) ? " · on sale" : "") }];
+  });
 
-  const selectedSeller = useMemo(
-    () => approvedSellers.find((s) => s.id === form.sellerId),
-    [approvedSellers, form.sellerId],
-  );
+  // Editing a banner whose brand isn't in the loaded list yet: add it, so the dropdown can show it.
+  if (form.brandId && !list.some((o) => o.value === form.brandId)) {
+    list.unshift({ value: form.brandId, label: form.brandName || "Current brand" });
+  }
+  return list;
+}, [approvedSellers, form.brandId, form.brandName]);
 
-  const resolvedBrandId = useMemo(
-    () => brandOf(selectedSeller)?.id ?? form.sellerId.trim(),
-    [selectedSeller, form.sellerId],
-  );
+// The seller behind the chosen brand, if it's in the loaded list (used for the brand link and name).
+const selectedSeller = useMemo(
+  () => approvedSellers.find((s) => brandOf(s)?.id === form.brandId),
+  [approvedSellers, form.brandId],
+);
+
+// The form now holds the brand id directly, so no guessing.
+const resolvedBrandId = form.brandId;
 
   // 1. PROMOTIONAL mode: direct useProductsStore se products fetch karein
   useEffect(() => {
@@ -233,7 +236,7 @@ products: catalogProducts,
 
 
   const isProductsLoading =
-    form.mode === "BRAND" ? loadingBrandProducts : loadingBannerProducts;
+    form.mode === "BRAND" ? loadingBannerProducts : loadingCatalogProducts;
 
   const toggleProduct = (id: string) => {
     setForm((prev) => {
@@ -306,19 +309,20 @@ products: catalogProducts,
     const isBrandBanner =
       item.link?.type === "BRAND" || Boolean(item.brandId);
 
-    const matchedSeller = approvedSellers.find((s) => {
-      const bId = brandOf(s)?.id;
-      return (
-        (item.brandId && (bId === item.brandId || s.id === item.brandId)) ||
-        (item.link?.target?.slug &&
-          (bId === item.link.target.slug ||
-            s.name.toLowerCase() === item.link.target.name?.toLowerCase()))
-      );
-    });
+    // const matchedSeller = approvedSellers.find((s) => {
+    //   const bId = brandOf(s)?.id;
+    //   return (
+    //     (item.brandId && (bId === item.brandId || s.id === item.brandId)) ||
+    //     (item.link?.target?.slug &&
+    //       (bId === item.link.target.slug ||
+    //         s.name.toLowerCase() === item.link.target.name?.toLowerCase()))
+    //   );
+    // });
+  const brand = (item as any).brand as { id?: string; name?: string } | undefined;
 
     const selectedIds = item.productIds?.length
-      ? item.productIds
-      : (item.products?.map((p) => p.id) ?? []);
+    ? item.productIds
+    : item.products?.map((p) => p.id) ?? [];
 
     setEditingBanner(item);
     setProductSearch("");
@@ -330,11 +334,13 @@ products: catalogProducts,
       previewUrl: resolveMediaSrc(item.image || item.imageKey),
       // url: item.link?.url || item.link?.path || "",
       productIds: selectedIds,
-      sellerId: matchedSeller?.id ?? item.brandId ?? "",
+      // sellerId: matchedSeller?.id ?? item.brandId ?? "",
       sortOrder: String(item.sortOrder ?? 1),
       ctaLabel: item.ctaLabel || (isBrandBanner ? "Shop all" : "Shop now"),
       market: "PK",
       isActive: item.isActive,
+       brandId: item.brandId ?? brand?.id ?? "",
+    brandName: brand?.name ?? item.link?.target?.name ?? "",
     });
     setShowEditor(true);
   };
@@ -462,6 +468,46 @@ products: catalogProducts,
   const showProductPicker =
     form.mode === "PROMOTIONAL" ||
     (form.mode === "BRAND" && Boolean(resolvedBrandId));
+
+
+
+
+
+
+    const [togglingId, setTogglingId] = useState<string | null>(null);
+
+const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) => {
+  const currentActive = Boolean(item.live ?? item.isActive);
+  const nextActive = typeof nextChecked === "boolean" ? nextChecked : !currentActive;
+
+  // Optimistic / immediate UI sync
+  setForm((prev) => ({ ...prev, isActive: nextActive }));
+   setEditingBanner((prev) =>
+    prev && prev.id === item.id
+      ? { ...prev, isActive: nextActive, live: nextActive }
+      : prev,
+  );
+  setTogglingId(item.id);
+
+  try {
+    const res = await toggleBannerStatus(item.id, currentActive);
+    toast(
+      res.success
+        ? { title: res.message }
+        : {
+            variant: "destructive",
+            title: "Couldn't update status",
+            description: res.message,
+          },
+    );
+
+    if (res.success) {
+      fetchBanners({ market: "PK", page: 1, limit: 20 });
+    }
+  } finally {
+    setTogglingId(null);
+  }
+};
 
   return (
     <div className="flex flex-col gap-4">
@@ -614,18 +660,24 @@ products: catalogProducts,
             </div>
 
             <div className="flex items-center gap-3">
-              {editingBanner && (
-                <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
-                  <Switch
-                    checked={form.isActive}
-                    onCheckedChange={(v) =>
-                      setForm((prev) => ({ ...prev, isActive: v }))
-                    }
-                    aria-label="Banner active status"
-                  />
-                  Active
-                </label>
-              )}
+            {editingBanner && (
+  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+    <Switch
+      id="edit-banner-active"
+      checked={form.isActive}
+      disabled={togglingId === editingBanner.id || saving}
+      onCheckedChange={(checked) => handleToggleStatus(editingBanner, checked)}
+      aria-label="Banner active status"
+    />
+    <label htmlFor="edit-banner-active" className="cursor-pointer">
+      {togglingId === editingBanner.id
+        ? "Updating..."
+        : form.isActive
+          ? "Active"
+          : "Inactive"}
+    </label>
+  </div>
+)}
 
               {/* Banner Type Switcher */}
               {!editingBanner && (
@@ -736,15 +788,19 @@ products: catalogProducts,
                   <div>
                     <FilterSelect
                       label="Brand"
-                      value={form.sellerId}
-                      options={sellerOptions}
+                      value={form.brandId}
+                      options={brandOptions}
                       placeholder="Choose approved brand"
                       onChange={(v) => {
+                            const seller = approvedSellers.find((s) => brandOf(s)?.id === v);
+
                         setProductSearch("");
                         setForm((p) => ({
                           ...p,
                           sellerId: v,
-                          productIds: [],
+                        brandId: v,
+      brandName: brandOf(seller)?.name ?? seller?.name ?? "",
+      productIds: [],
                         }));
                       }}
                     />
