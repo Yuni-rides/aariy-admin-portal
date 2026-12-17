@@ -56,7 +56,9 @@ const formatDate = (iso: string) =>
 
 export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
   const { selectedSeller: seller, fetchSellerById, loading } = useSellersStore();
-  const { allOrders, fetchOrders } = useOrdersStore();
+  // const { mockDataOrders, fetchMockOrders } = useOrdersStore();
+    const { allOrders, fetchOrders } = useOrdersStore();
+
   const { commissionRules, fetchTiers } = useTiersStore();
   const { payouts, saving, fetchPayouts, recordTransfer } = usePayoutsStore();
   const [transferOpen, setTransferOpen] = useState(false);

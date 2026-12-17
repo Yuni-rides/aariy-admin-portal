@@ -95,9 +95,12 @@ export const useAuthStore = create<AuthStore>()(
             const user: AuthUser = {
               id: apiUser.id,
               email: apiUser.email,
+              phone:apiUser.phone,
               fullName: apiUser.fullName,
+              profileImageUrl:apiUser.profileImageUrl,
                           firstName:apiUser.firstName ??'',
                         lastName:apiUser.lastName ??'',
+                        
               role: apiUser.role,
               permissions: apiUser.permissions ?? [],
               access: apiUser.access,

@@ -38,7 +38,7 @@ export type AuthUser = {
   fullName: string;
   firstName?:string | "";
     lastName?:string | "";
-
+profileImageUrl?:string | "",
   phone?: string | null;
   role: string;
   customRoleId?: string | null;
@@ -72,7 +72,12 @@ export type Staff = {
 };
 
 
-export type UpdateStaffDto = Partial<AuthUser>;
+export type UpdateStaffDto = {
+  firstName?:string | "";
+    lastName?:string | "";
+    phone?:string | null;
+profileImageKey?:string | null;
+}
 
 export type LoginResponse = {
   status: boolean;

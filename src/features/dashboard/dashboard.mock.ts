@@ -9,7 +9,7 @@ import { needsReview } from "@/features/sellers/sellers.helpers";
 import { DashboardData } from "./dashboard.types";
 
 export function buildDashboard(orders: Order[], sellers: Seller[], products: Product[]): DashboardData {
-  const ordersPending = orders.filter((o) => matchesTab(o, "PENDING_CONFIRMATION")).length;
+  const ordersPending = orders.filter((o) => matchesTab(o, "ALL")).length;
   const sellersPending = sellers.filter((s) => needsReview(s.status)).length;
   const productsPending = products.filter((p) => p.status === "SUBMITTED").length;
 
