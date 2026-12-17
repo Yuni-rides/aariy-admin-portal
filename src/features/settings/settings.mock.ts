@@ -5,15 +5,15 @@ import { EditStamp, HomeBanner, Policies, StoreInfo, StorefrontPage } from "./se
 
 const OPS = "Sara Malik (Finance)";
 
-export const STORE_INFO_MOCK: StoreInfo = {
-  storeName: "Aariy",
-  supportEmail: "support@aariy.example",
-  supportPhone: "+92 300 0000000",
-  whatsapp: "+92 300 0000000",
-  address: "[Registered business address]",
-  instagramUrl: "https://instagram.com/aariy.example",
-  facebookUrl: "",
-};
+// export const STORE_INFO_MOCK: StoreInfo = {
+//   storeName: "Aariy",
+//   supportEmail: "support@aariy.example",
+//   supportPhone: "+92 300 0000000",
+//   whatsapp: "+92 300 0000000",
+//   address: "[Registered business address]",
+//   instagramUrl: "https://instagram.com/aariy.example",
+//   facebookUrl: "",
+// };
 
 export const POLICIES_MOCK: Policies = {
   returnWindowDays: 7,

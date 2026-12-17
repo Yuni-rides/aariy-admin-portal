@@ -2,6 +2,7 @@ export type UpdateProfileDto = {
   firstName: string;
   lastName: string;
   phone?: string | null;
+  profileImageKey? :string | null
 };
 
 export type ChangePasswordDto = {

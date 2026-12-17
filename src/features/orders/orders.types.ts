@@ -29,7 +29,7 @@ export type ConfirmationOutcome =
 
 export type CancelledBy = "CSR" | "SELLER" | "ADMIN" | "SYSTEM";
 
-export type OrderTab = "PENDING_CONFIRMATION" | "CONFIRMED" | "PARTIALLY_CANCELLED" | "ALL";
+export type OrderTab = "ALL" | "PENDING_PAYMENT"|"AWAITING_COD_CONFIRMATION" | "CONFIRMED" | "PARTIALLY_FULFILLED" | "COMPLETED" | "CANCELLED"| "EXPIRED" ;
 
 export type OrderItem = {
   id: string;
@@ -122,3 +122,41 @@ export type OrdersResponse = {
     meta: { total: number; page: number; limit: number };
   };
 };
+
+
+
+//new
+export interface GetOrdersParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: OrderTab | "";
+}
+export interface OrderListItem {
+  orderNumber: string;
+  status: OrderTab;
+  market: string; // e.g., "PK"
+  paymentMethod: PaymentMethod;
+  placedAt: string; // ISO 8601 timestamp
+  subOrders: number; // Count of sub-orders in list view
+  grandTotalMinor: number; // Minor units (e.g., 1350000 = PKR 13,500)
+  currency: string;
+  presentmentTotalMinor: number;
+  presentmentCurrency: string;
+}
+
+export interface OrdersPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface OrdersListResponse {
+  status: boolean;
+  code: string;
+  message: string;
+  data: {
+    data: OrderListItem[];
+    meta: OrdersPaginationMeta;
+  };
+}

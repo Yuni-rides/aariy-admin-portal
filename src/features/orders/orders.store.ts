@@ -220,3 +220,95 @@ export const useOrdersStore = create<OrdersStore>((set, get) => {
     },
   };
 });
+
+
+
+
+
+
+//new api
+
+// import { create } from "zustand";
+// import { OrderApi } from "./order.api";
+// import { Order, OrderListItem, OrdersFilter } from "./orders.types";
+
+// type OrdersStore = {
+//   loading: boolean;
+//   error: string | null;
+//   orders: OrderListItem[];
+//   total: number;
+//   page: number;
+//   limit: number;
+
+
+//   fetchOrders: (
+//     page?: number,
+//     limit?: number,
+//     filter?: OrdersFilter,
+//     search?: string
+//   ) => Promise<void>;
+
+//   mockDataOrders: Order[];
+
+//    fetchMockOrders: (
+//     page?: number,
+//     limit?: number,
+//     filter?: OrdersFilter,
+//     search?: string
+//   ) => Promise<void>;
+// };
+
+// export const useOrdersStore = create<OrdersStore>((set) => ({
+//   loading: false,
+//   error: null,
+//   orders: [],
+//   total: 0,
+//   page: 1,
+//   limit: 20,
+
+
+//   //mock
+//   mockDataOrders: [],
+
+//   fetchOrders: async (page = 1, limit = 20, filter, search) => {
+//     set({ loading: true, error: null });
+//     try {
+//       const res = await OrderApi.getOrders({
+//         page,
+//         limit,
+//         search,
+//         status: filter?.tab && filter.tab !== "ALL" ? filter.tab : undefined,
+//       });
+
+//       const payload = res.data;
+
+//       set({
+//         orders: payload?.data ?? [],
+//         total: payload?.meta?.total ?? 0,
+//         page: payload?.meta?.page ?? page,
+//         limit: payload?.meta?.limit ?? limit,
+//         loading: false,
+//       });
+//     } catch (e: any) {
+//       set({
+//         error: e?.response?.data?.message ?? "Something went wrong",
+//         loading: false,
+//       });
+//     }
+//   },
+
+
+
+  
+//     fetchMockOrders: async (page = 1, limit = 10, filter, search) => {
+    
+//       set({ loading: true, error: null });
+//       try {
+//         // TODO(api): const res = await ordersApi.getOrders(page, limit, filter, search);
+//         // commit(source(), page, limit);
+//         set({ loading: false });
+//       } catch (e: any) {
+//         set({ error: e?.response?.data?.message ?? "Something went wrong", loading: false });
+//       }
+//     },
+// }));

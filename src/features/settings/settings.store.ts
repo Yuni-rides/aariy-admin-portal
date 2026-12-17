@@ -1,44 +1,37 @@
 import { create } from "zustand";
 import { useAuthStore } from "@/features/auth/auth.store";
-import { EditStamp, HomeBanner, Policies, SavePageDto, StoreInfo, StorefrontPage } from "./settings.types";
-import { PAGES_MOCK, POLICIES_MOCK, STAMPS_MOCK, STORE_INFO_MOCK } from "./settings.mock";
+import { EditStamp, Policies, SavePageDto, StoreInfo, StorefrontPage, UpdateSiteSettingsPayload } from "./settings.types";
+import { PAGES_MOCK, POLICIES_MOCK, STAMPS_MOCK } from "./settings.mock";
 import {
-  validateBanner,
   MAX_CONFIRMATION_TIMEOUT_HOURS,
   MAX_RETURN_WINDOW_DAYS,
   SLUG_PATTERN,
-  validateStoreInfo,
 } from "./settings.helpers";
-import { Product } from "../products/products.types";
+import { SettingApi } from "./settings.api";
 
 type Result = { success: boolean; message: string };
 
 type SettingsStore = {
   loaded: boolean;
   loading: boolean;
+  siteSettingsLoaded: boolean;
+  siteSettingsLoading: boolean;
   saving: boolean;
   error: string | null;
+  siteSettingsError: string | null;
   storeInfo: StoreInfo | null;
   policies: Policies | null;
   stamps: Record<"storeInfo" | "policies" | "homeBanner", EditStamp> | null;
   pages: StorefrontPage[];
 
-
-
-
-
-
-
-
   fetchSettings: () => Promise<void>;
-  saveStoreInfo: (info: StoreInfo) => Promise<Result>;
+  fetchSiteSettings: (force?: boolean) => Promise<void>;
+  updateSiteSettings: (info: UpdateSiteSettingsPayload) => Promise<Result>;
+
   savePolicies: (policies: Policies) => Promise<Result>;
-  /** Without `id` a new page is created. `publish` false keeps it as a draft. */
   savePage: (dto: SavePageDto, publish: boolean, id?: string) => Promise<Result & { id?: string }>;
   unpublishPage: (id: string) => Promise<Result>;
   deletePage: (id: string) => Promise<Result>;
-  // saveHomeBanner: (banner: HomeBanner) => Promise<Result>;
-
 };
 
 const actorName = () => {
@@ -46,30 +39,33 @@ const actorName = () => {
   return [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Super admin";
 };
 
-const stamp = (): EditStamp => ({ updatedBy: actorName(), updatedAt: new Date().toISOString() });
+const stamp = (updatedAt?: string): EditStamp => ({
+  updatedBy: actorName(),
+  updatedAt: updatedAt || new Date().toISOString(),
+});
 
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
   loaded: false,
   loading: false,
+  siteSettingsLoaded: false,
+  siteSettingsLoading: false,
   saving: false,
   error: null,
+  siteSettingsError: null,
   storeInfo: null,
   policies: null,
   stamps: null,
   pages: [],
-  homeBanner: null,
 
+  // Baaki tabs (mock jab tak unki API na aaye)
   fetchSettings: async () => {
     if (get().loaded) return;
     set({ loading: true, error: null });
     try {
-      // TODO(api): const res = await settingsApi.getSettings();
       set({
-        storeInfo: STORE_INFO_MOCK,
         policies: POLICIES_MOCK,
         stamps: STAMPS_MOCK,
         pages: PAGES_MOCK,
-        // homeBanner: HOME_BANNER_MOCK,
         loaded: true,
         loading: false,
       });
@@ -78,14 +74,48 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 
-  saveStoreInfo: async (info) => {
-    if (Object.keys(validateStoreInfo(info)).length)
-      return { success: false, message: "Check the highlighted fields" };
-    set({ saving: true });
-    // TODO(api): await settingsApi.updateStoreInfo(info);
-    set((s) => ({ storeInfo: info, stamps: { ...s.stamps!, storeInfo: stamp() }, saving: false }));
-    return { success: true, message: "Store info saved" };
+  // Sirf Store Info (Real API)
+  fetchSiteSettings: async (force = false) => {
+    if (get().siteSettingsLoaded && !force) return;
+    set({ siteSettingsLoading: !get().siteSettingsLoaded, siteSettingsError: null });
+    try {
+      const res = await SettingApi.getSiteSettings();
+      set((s) => ({
+        storeInfo: res.data,
+        stamps: s.stamps
+          ? { ...s.stamps, storeInfo: stamp(res.data?.updatedAt) }
+          : { ...STAMPS_MOCK, storeInfo: stamp(res.data?.updatedAt) },
+        siteSettingsLoaded: true,
+        siteSettingsLoading: false,
+      }));
+    } catch (e: any) {
+      set({
+        siteSettingsError: e?.response?.data?.message ?? "Couldn't load site settings",
+        siteSettingsLoading: false,
+      });
+    }
   },
+
+updateSiteSettings: async (payload: UpdateSiteSettingsPayload) => {
+  set({ saving: true });
+  try {
+    const res = await SettingApi.updateSiteSettings(payload);
+    set((s) => ({
+      storeInfo: res.data ?? s.storeInfo,
+      stamps: s.stamps
+        ? { ...s.stamps, storeInfo: stamp(res.data?.updatedAt) }
+        : s.stamps,
+    }));
+    return { success: true, message: res.message || "Store info saved" };
+  } catch (e: any) {
+    return {
+      success: false,
+      message: e?.response?.data?.message ?? "Couldn't save store info",
+    };
+  } finally {
+    set({ saving: false });
+  }
+},
 
   savePolicies: async (policies) => {
     if (
@@ -96,7 +126,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     )
       return { success: false, message: "Check the highlighted fields" };
     set({ saving: true });
-    // TODO(api): await settingsApi.updatePolicies(policies);
     set((s) => ({ policies, stamps: { ...s.stamps!, policies: stamp() }, saving: false }));
     return { success: true, message: "Policies saved. They apply from now on." };
   },
@@ -113,7 +142,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       return { success: false, message: "Add content before publishing" };
 
     set({ saving: true });
-    // TODO(api): id ? await settingsApi.updatePage(id, { ...dto, publish }) : await settingsApi.createPage(...)
     const s = stamp();
     const fields = {
       ...dto,
@@ -130,7 +158,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
             ? {
                 ...p,
                 ...fields,
-                // Saving a draft of a live page keeps it live until unpublished.
                 status: publish ? "PUBLISHED" : p.status,
                 publishedAt: publish ? s.updatedAt : p.publishedAt,
               }
@@ -160,7 +187,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const page = get().pages.find((p) => p.id === id);
     if (!page || page.status !== "PUBLISHED") return { success: false, message: "Page isn't published" };
     set({ saving: true });
-    // TODO(api): await settingsApi.unpublishPage(id);
     const s = stamp();
     set({
       pages: get().pages.map((p) => (p.id === id ? { ...p, status: "DRAFT", ...s } : p)),
@@ -174,20 +200,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     if (!page) return { success: false, message: "Page not found" };
     if (page.isSystem) return { success: false, message: "Policy and contact pages can't be deleted" };
     set({ saving: true });
-    // TODO(api): await settingsApi.deletePage(id);
     set({ pages: get().pages.filter((p) => p.id !== id), saving: false });
     return { success: true, message: `${page.title} deleted` };
   },
-
-  // saveHomeBanner: async (banner) => {
-  //   if (Object.keys(validateBanner(banner)).length)
-  //     return { success: false, message: "Check the highlighted fields" };
-  //   set({ saving: true });
-  //   // TODO(api): await settingsApi.updateHomeBanner(banner);
-  //   set((s) => ({ homeBanner: banner, stamps: { ...s.stamps!, homeBanner: stamp() }, saving: false }));
-  //   return { success: true, message: "Home banner saved. It updates on the storefront right away." };
-  // },
-
-  
-
 }));

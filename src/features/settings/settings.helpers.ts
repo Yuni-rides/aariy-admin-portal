@@ -45,20 +45,20 @@ export const formatStamp = (iso?: string | null) =>
     : "—";
 
 export function validateStoreInfo(info: StoreInfo) {
-  const e: Partial<Record<keyof StoreInfo, string>> = {};
-  if (!info.storeName.trim()) e.storeName = "Store name is required";
-  if (!/^\S+@\S+\.\S+$/.test(info.supportEmail.trim()))
-    e.supportEmail = "Enter a valid email";
-  if (!/^\+?[\d\s-]{7,16}$/.test(info.supportPhone.trim()))
-    e.supportPhone = "Enter a valid phone number";
-  if (info.whatsapp.trim() && !/^\+?[\d\s-]{7,16}$/.test(info.whatsapp.trim()))
-    e.whatsapp = "Enter a valid number";
-  for (const key of ["instagramUrl", "facebookUrl"] as const) {
-    const v = info[key].trim();
-    if (v && !/^https:\/\/\S+\.\S+/.test(v))
-      e[key] = "Use a full link starting with https://";
-  }
-  return e;
+  // const e: Partial<Record<keyof StoreInfo, string>> = {};
+  // if (!info.storeName.trim()) e.storeName = "Store name is required";
+  // if (!/^\S+@\S+\.\S+$/.test(info.supportEmail.trim()))
+  //   e.supportEmail = "Enter a valid email";
+  // if (!/^\+?[\d\s-]{7,16}$/.test(info.supportPhone.trim()))
+  //   e.supportPhone = "Enter a valid phone number";
+  // if (info.whatsapp.trim() && !/^\+?[\d\s-]{7,16}$/.test(info.whatsapp.trim()))
+  //   e.whatsapp = "Enter a valid number";
+  // for (const key of ["instagramUrl", "facebookUrl"] as const) {
+  //   const v = info[key].trim();
+  //   if (v && !/^https:\/\/\S+\.\S+/.test(v))
+  //     e[key] = "Use a full link starting with https://";
+  // }
+  // return e;
 }
 
 export function validatePolicies(p: {

@@ -183,11 +183,21 @@ export function Header() {
             variant="ghost"
             className="relative h-9 w-9 cursor-pointer rounded-full p-0"
           >
-            <Avatar className="h-9 w-9">
-              <AvatarFallback className="bg-accent text-foreground">
-                {initials}
-              </AvatarFallback>
-            </Avatar>
+     <Avatar className="h-9 w-9 overflow-hidden">
+  {user?.profileImageUrl ? (
+    <img
+      src={
+        user.profileImageUrl.startsWith("http")
+          ? user.profileImageUrl
+          : `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL}${user.profileImageUrl}`
+      }
+      alt="Profile"
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    initials
+  )}
+</Avatar>
           </Button>
         </DropdownMenuTrigger>
 

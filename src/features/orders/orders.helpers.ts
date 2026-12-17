@@ -81,12 +81,15 @@ export const CALL_OUTCOME_ACTIONS: { outcome: ConfirmationOutcome; label: string
 ];
 
 export const ORDER_TABS: { value: OrderTab; label: string }[] = [
-  { value: "PENDING_CONFIRMATION", label: "Pending confirmation" },
+  { value: "PENDING_PAYMENT", label: "Pending confirmation" },
+  { value: "AWAITING_COD_CONFIRMATION", label: "Awaiting COD confirmation" },
   { value: "CONFIRMED", label: "Confirmed" },
-  { value: "PARTIALLY_CANCELLED", label: "Partially cancelled" },
-  { value: "ALL", label: "All" },
+  { value: "PARTIALLY_FULFILLED", label: "Partially fulfilled" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "EXPIRED", label: "Expired" },
+  { value: "ALL", label: "All orders" },
 ];
-
 export const matchesTab = (o: Order, tab: OrderTab = "ALL") =>
   tab === "ALL" || o.status === tab;
 

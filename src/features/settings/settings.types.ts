@@ -26,15 +26,6 @@ export type SavePageDto = Pick<
   "title" | "slug" | "content" | "metaTitle" | "metaDescription"
 >;
 
-export type StoreInfo = {
-  storeName: string;
-  supportEmail: string;
-  supportPhone: string;
-  whatsapp: string;
-  address: string;
-  instagramUrl: string;
-  facebookUrl: string;
-};
 
 export type Policies = {
   /** Days after delivery a buyer can request a return. 0 = no returns. */
@@ -77,4 +68,101 @@ export type SettingsResponse = {
     pages: StorefrontPage[];
     homeBanner: HomeBanner;
   };
+};
+
+
+
+
+//new
+export type StoreInfo = {
+  name: string;
+  legalName: string | null;
+  tagline: string | null;
+  description: string | null;
+  contact: {
+    email: string | null;
+    phone: string | null;
+    whatsapp: string | null;
+    address: string | null;
+  };
+  social: {
+    tiktok: string | null;
+    facebook: string | null;
+    instagram: string | null;
+  };
+  footer: {
+    text: string | null;
+    copyright: string | null;
+  };
+  logoUrl: string | null;
+  faviconUrl: string | null;
+  updatedAt?: string;
+  locale? :string | null;
+  market: {
+    country: string | null,
+    currency: string | null,
+    language: string | null,
+},
+};
+// export type SiteSettingsApiDto = {
+//   name: string;
+//   legalName: string | null;
+//   tagline: string | null;
+//   description: string | null;
+//   locale:string | null,
+// market: {
+//     country: string | null,
+//     currency: string | null,
+//     language: string | null,
+// },
+
+//   contact: {
+//     email: string | null;
+//     phone: string | null;
+//     whatsapp: string | null;
+//     address: string | null;
+//   };
+//   social: {
+//     tiktok: string | null;
+//     facebook: string | null;
+//     instagram: string | null;
+//   };
+//   footer: {
+//     text: string | null;
+//     copyright: string | null;
+//   };
+//   logoUrl: string | null;
+//   faviconUrl: string | null;
+//   updatedAt?: string;
+// };
+
+export type SiteSettingsResponse = {
+  status: boolean;
+  code: string;
+  message: string;
+  data: StoreInfo;
+};
+
+export type UpdateSiteSettingsPayload = {
+  name:string | null;
+  email: string | null;
+  phone: string | null;
+    tagline?: string | null;
+  description?: string | null;
+  whatsapp: string | null;
+  address: string | null;
+  legalName: string | null;
+  social: {
+    instagram: string | null;
+    facebook: string | null;
+    tiktok: string | null;
+  };
+  copyrightText: string | null;
+
+  locale?:string | null,
+market: {
+    country?: string | null,
+    currency?: string | null,
+    language?: string | null,
+},
 };

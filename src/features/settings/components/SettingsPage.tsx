@@ -18,14 +18,17 @@ type Result = { success: boolean; message: string };
 export default function SettingsPage() {
   const {
     loading,
+    siteSettingsLoading,
     saving,
     error,
+    siteSettingsError,
     storeInfo,
     policies,
     stamps,
     pages,
     fetchSettings,
-    saveStoreInfo,
+    fetchSiteSettings,
+    updateSiteSettings,
     savePolicies,
     savePage,
     unpublishPage,
@@ -37,6 +40,12 @@ export default function SettingsPage() {
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
+
+  useEffect(() => {
+    if (tab === "STORE_INFO") {
+      fetchSiteSettings();
+    }
+  }, [tab, fetchSiteSettings]);
 
   const notify = <T extends Result>(res: T) => {
     toast(
@@ -74,21 +83,35 @@ export default function SettingsPage() {
         ))}
       </div>
 
-      {error ? (
-        <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">{error}</Card>
-      ) : loading || !storeInfo || !policies ? (
+      {tab === "STORE_INFO" ? (
+        siteSettingsError ? (
+          <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">
+            {siteSettingsError}
+          </Card>
+        ) : siteSettingsLoading || !storeInfo ? (
+          <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </Card>
+        ) : (
+          <StoreInfoForm
+            storeInfo={storeInfo}
+            stamp={stamps?.storeInfo}
+            saving={saving}
+            onSave={async (info) => notify(await updateSiteSettings(info))}
+          />
+        )
+      ) : error ? (
+        <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">
+          {error}
+        </Card>
+      ) : loading || !policies ? (
         <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
           ))}
         </Card>
-      ) : tab === "STORE_INFO" ? (
-        <StoreInfoForm
-          storeInfo={storeInfo}
-          stamp={stamps?.storeInfo}
-          saving={saving}
-          onSave={async (info) => notify(await saveStoreInfo(info))}
-        />
       ) : tab === "POLICIES" ? (
         <PoliciesForm
           policies={policies}
@@ -97,10 +120,7 @@ export default function SettingsPage() {
           onSave={async (p) => notify(await savePolicies(p))}
         />
       ) : tab === "HOME_BANNER" ? (
-        <HomeBannerTab
-          stamp={stamps?.homeBanner}
-          saving={saving}
-        />
+        <HomeBannerTab stamp={stamps?.homeBanner} saving={saving} />
       ) : (
         <PagesTab
           pages={pages}

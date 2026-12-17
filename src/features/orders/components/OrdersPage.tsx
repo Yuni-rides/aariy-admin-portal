@@ -17,40 +17,35 @@ import { useOrdersStore } from "../orders.store";
 import { OrderTab } from "../orders.types";
 import {
   ORDER_TABS,
-  callButtonLabel,
+
   formatOrderTime,
-  orderStatusLabelMap,
-  orderStatusToneMap,
-  parcelSummary,
+  // orderStatusLabelMap,
+  // orderStatusToneMap,
+  // parcelSummary,
 } from "../orders.helpers";
-import { OrderDetail } from "./OrderDetail";
+// import { OrderDetail } from "./OrderDetail";
 
 const PAGE_SIZE = 10;
 
-type Result = { success: boolean; message: string };
 
 export default function OrdersPage() {
   const {
     orders,
-    allOrders,
     total,
     limit,
     loading,
-    saving,
+  
     fetchOrders,
-    logCall,
-    cancelOrder,
-    cancelSuborder,
+
   } = useOrdersStore();
 
   // Deep link from the dashboard: /orders?order=ARY-1042 opens that order.
   const linkedOrder = useSearchParams().get("order");
 
-  const [tab, setTab] = useState<OrderTab>(linkedOrder ? "ALL" : "PENDING_CONFIRMATION");
+  const [tab, setTab] = useState<OrderTab>(linkedOrder ? "ALL" : "EXPIRED");
   const [search, setSearch] = useState(linkedOrder ?? "");
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(linkedOrder);
-  const callLogRef = useRef<HTMLDivElement>(null);
+  const [selectedOrderNumber, setSelectedOrderNumber] = useState<string | null>(linkedOrder);
 
   // Any filter change starts again from the first page.
   useEffect(() => {
@@ -64,47 +59,31 @@ export default function OrdersPage() {
 
   // Keep the detail on a row that is visible in the current view.
   useEffect(() => {
-    if (!orders.some((o) => o.id === selectedId)) {
-      setSelectedId(orders[0]?.id ?? null);
+    if (!orders.some((o) => o.orderNumber === selectedOrderNumber)) {
+      setSelectedOrderNumber(orders[0]?.orderNumber ?? null);
     }
-  }, [orders, selectedId]);
+  }, [orders, selectedOrderNumber]);
 
-  const selected = allOrders.find((o) => o.id === selectedId);
-  const pendingCount = allOrders.filter((o) => o.status === "PENDING_CONFIRMATION").length;
+  // const selected = orders.find((o) => o.orderNumber === selectedOrderNumber);
 
-  const notify = (res: Result) => {
-    toast(
-      res.success
-        ? { title: res.message }
-        : { variant: "destructive", title: "Action failed", description: res.message },
-    );
-    return res;
-  };
 
-  const startCall = (id: string) => {
-    setSelectedId(id);
-    // Bring the call log into view so the outcome buttons are at hand.
-    requestAnimationFrame(() =>
-      callLogRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }),
-    );
-  };
 
   const handleExport = () => {
-    downloadCsv(
-      "aariy-orders.csv",
-      ["Order", "Placed", "Buyer", "Phone", "City", "Payment", "Parcels", "Total (PKR)", "Status"],
-      orders.map((o) => [
-        o.orderNumber,
-        formatOrderTime(o.placedAt),
-        o.buyerName,
-        maskPhone(o.contactPhone),
-        o.address.city,
-        o.paymentMethod,
-        o.suborders.length,
-        o.total,
-        orderStatusLabelMap[o.status],
-      ]),
-    );
+    // downloadCsv(
+    //   "aariy-orders.csv",
+    //   ["Order", "Placed", "Buyer", "Phone", "City", "Payment", "Parcels", "Total (PKR)", "Status"],
+    //   orders.map((o) => [
+    //     o.orderNumber,
+    //     formatOrderTime(o.placedAt),
+    //     o.buyerName,
+    //     maskPhone(o.contactPhone),
+    //     o.address.city,
+    //     o.paymentMethod,
+    //     o.suborders.length,
+    //     o.total,
+    //     orderStatusLabelMap[o.status],
+    //   ]),
+    // );
   };
 
   const listTitle = ORDER_TABS.find((t) => t.value === tab)?.label ?? "Orders";
@@ -140,7 +119,7 @@ export default function OrdersPage() {
             )}
           >
             {t.label}
-            {t.value === "PENDING_CONFIRMATION" ? ` · ${pendingCount}` : ""}
+            {t.value}
           </button>
         ))}
       </div>
@@ -172,9 +151,9 @@ export default function OrdersPage() {
           ) : (
             <ul className="flex flex-col">
               {orders.map((o) => {
-                const active = o.id === selectedId;
+                const active = o.orderNumber === selectedOrderNumber;
                 return (
-                  <li key={o.id} className="border-t first:border-t-0">
+                  <li key={o.orderNumber} className="border-t first:border-t-0">
                     <div
                       role="button"
                       tabIndex={0}
@@ -183,40 +162,24 @@ export default function OrdersPage() {
                         "flex cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-3",
                         active ? "bg-accent" : "hover:bg-muted",
                       )}
-                      onClick={() => setSelectedId(o.id)}
+                      onClick={() => setSelectedOrderNumber(o.orderNumber)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          setSelectedId(o.id);
+                          setSelectedOrderNumber(o.orderNumber);
                         }
                       }}
                     >
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold">{o.orderNumber}</p>
                         <p className="truncate text-[13px] text-muted-foreground">
-                          {parcelSummary(o)} · {formatPKR(o.total)}
+                          {o.paymentMethod} · {formatPKR(o.subtotal)}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {o.buyerName} · {formatOrderTime(o.placedAt)}
+                        {formatOrderTime(o.placedAt)}
                         </p>
                       </div>
-                      {o.status === "PENDING_CONFIRMATION" ? (
-                        <Button
-                          size="sm"
-                          variant={o.calls.length ? "secondary" : "default"}
-                          className="min-h-9 shrink-0 cursor-pointer rounded-[10px]"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            startCall(o.id);
-                          }}
-                        >
-                          {callButtonLabel(o)}
-                        </Button>
-                      ) : (
-                        <StatusBadge tone={orderStatusToneMap[o.status]} className="shrink-0">
-                          {orderStatusLabelMap[o.status]}
-                        </StatusBadge>
-                      )}
+                
                     </div>
                   </li>
                 );
@@ -227,7 +190,7 @@ export default function OrdersPage() {
         </Card>
 
         {/* Detail */}
-        {selected ? (
+        {/* {selected ? (
           <OrderDetail
             ref={callLogRef}
             order={selected}
@@ -242,7 +205,7 @@ export default function OrdersPage() {
           <Card className="rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-none">
             Select an order to see its parcels and call log.
           </Card>
-        )}
+        )} */}
       </div>
     </div>
   );
