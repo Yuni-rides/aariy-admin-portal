@@ -12,7 +12,6 @@ export type { OrderStatus };
 export type DashboardStats = {
   // ordersPendingConfirmation: number;
   sellersAwaitingApproval: number;
-  productsToModerate: number;
   refundsWaiting: number | null;
 };
 

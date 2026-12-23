@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ImagePlus, Plus, Search, Trash2 } from "lucide-react";
+import { ImagePlus, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -14,21 +14,10 @@ import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import { mediaApi } from "@/shared/api/media.api";
 import { useProductsStore } from "@/features/products/products.store";
-import { getProductPrice } from "@/features/products/products.helpers";
 import { Seller } from "@/features/sellers/sellers.types";
 import { useSellersStore } from "@/features/sellers/sellers.store";
-import {
-  AdminBannerItem,
-  CreateBannerDto,
-  EditStamp,
-} from "../banner.types";
-import {
-  MAX_BANNER_PRODUCTS,
-  brandUrl,
-  formatStamp,
-  isSaleRunning,
-} from "../../settings.helpers";
-import { Product } from "@/features/products/products.types";
+import { AdminBannerItem, CreateBannerDto, EditStamp } from "../banner.types";
+import { MAX_BANNER_PRODUCTS, brandUrl, formatStamp, isSaleRunning } from "../../settings.helpers";
 import { useBannerStore } from "../banner.store";
 
 type HomeBannerTabProps = {
@@ -49,9 +38,13 @@ type BannerFormState = {
   ctaLabel: string;
   market: string;
   isActive: boolean;
- brandId: string;     // ← sellerId ki jagah
-  brandName: string;   //
+  /** Brand banners only: the brand the banner links to. */
+  brandId: string;
+  brandName: string;
 };
+
+/** A picked product's name and brand, kept so its chip still shows when the list changes. */
+type PickedProduct = { id: string; name: string; brandName?: string };
 
 const EMPTY_FORM: BannerFormState = {
   mode: "PROMOTIONAL",
@@ -68,64 +61,60 @@ const EMPTY_FORM: BannerFormState = {
   brandName: "",
 };
 
+/** "All brands" in the promotional brand filter. Radix Select can't use "" as a value. */
+const ALL_BRANDS = "ALL";
+
 const labelClass = "mb-1.5 block text-[13px] font-normal text-muted-foreground";
 
 const brandOf = (s?: Seller) => s?.brand ?? s?.brands?.[0] ?? null;
 
-
+/** Brand name from a product, whichever field the API used. */
+const productBrandName = (p: any): string | undefined =>
+  p?.brand?.name ?? p?.brandName ?? p?.sellerName ?? undefined;
 
 const resolveMediaSrc = (keyOrUrl?: string | null): string | null => {
   if (!keyOrUrl) return null;
-  if (
-    keyOrUrl.startsWith("http://") ||
-    keyOrUrl.startsWith("https://") ||
-    keyOrUrl.startsWith("blob:")
-  ) {
+  if (keyOrUrl.startsWith("http://") || keyOrUrl.startsWith("https://") || keyOrUrl.startsWith("blob:")) {
     return keyOrUrl;
   }
-  const base =
-    process.env.NEXT_PUBLIC_MEDIA_BASE_URL ??
-    process.env.NEXT_PUBLIC_MEDIA_URL ??
-    "";
-  return base
-    ? `${base.replace(/\/$/, "")}/${keyOrUrl.replace(/^\//, "")}`
-    : null;
+  const base = process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? process.env.NEXT_PUBLIC_MEDIA_URL ?? "";
+  return base ? `${base.replace(/\/$/, "")}/${keyOrUrl.replace(/^\//, "")}` : null;
 };
 
 export function HomeBannerTab({ stamp, saving }: HomeBannerTabProps) {
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // ═══════════════════════════════════════════════════════════
+  // State
+  // ═══════════════════════════════════════════════════════════
   const [form, setForm] = useState<BannerFormState>(EMPTY_FORM);
-  const [editingBanner, setEditingBanner] = useState<AdminBannerItem | null>(
-    null,
-  );
+  const [editingBanner, setEditingBanner] = useState<AdminBannerItem | null>(null);
   const [showEditor, setShowEditor] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [productSearch, setProductSearch] = useState("");
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Brand-specific products state (for BRAND mode)
-  // const [brandProducts, setBrandProducts] = useState<Product[]>([]);
-  const [loadingBrandProducts, setLoadingBrandProducts] = useState(false);
+  // Product picker
+  const [productSearch, setProductSearch] = useState("");
+  /** Promotional only: which brand's products to search. Not saved on the banner. */
+  const [promoBrandId, setPromoBrandId] = useState<string>(ALL_BRANDS);
+  /** Every picked product by id, so chips keep their names when the list below changes. */
+  const [picked, setPicked] = useState<Record<string, PickedProduct>>({});
 
   const { sellers: storeSellers, fetchSellers } = useSellersStore();
-  const {
-products: catalogProducts,
-  loading: loadingCatalogProducts,
-    fetchProducts,
-  } = useProductsStore();
+  const { products: catalogProducts, loading: loadingCatalogProducts, fetchProducts } = useProductsStore();
   const {
     banners,
     loadingBanners,
     fetchBanners,
     bannerProducts,
-  loadingBannerProducts,
+    loadingBannerProducts,
     createBanner,
     updateBanner,
     deleteBanner,
     fetchBannerProducts,
     clearBannerProducts,
-    toggleBannerStatus
+    toggleBannerStatus,
   } = useBannerStore();
 
   useEffect(() => {
@@ -133,132 +122,145 @@ products: catalogProducts,
     fetchBanners({ market: "PK", page: 1, limit: 20 });
   }, [fetchSellers, fetchBanners]);
 
+  // ═══════════════════════════════════════════════════════════
+  // Brands
+  // ═══════════════════════════════════════════════════════════
   const approvedSellers = useMemo(
     () => (storeSellers ?? []).filter((s) => s.status === "APPROVED"),
     [storeSellers],
   );
 
- const brandOptions = useMemo(() => {
-  const list = approvedSellers.flatMap((s) => {
-    const b = brandOf(s);
-    if (!b) return []; // a seller without a brand can't have a brand banner
-    return [{ value: b.id, label: (b.name ?? s.name) + (isSaleRunning(s) ? " · on sale" : "") }];
-  });
+  /** One option per brand; the value is the brand id. */
+  const brandOptions = useMemo(() => {
+    const list = approvedSellers.flatMap((s) => {
+      const b = brandOf(s);
+      if (!b) return []; // a seller without a brand can't have a brand banner
+      return [{ value: b.id, label: (b.name ?? s.name) + (isSaleRunning(s) ? " · on sale" : "") }];
+    });
+    // Editing a banner whose brand isn't in the loaded list yet: add it, so the dropdown can show it.
+    if (form.brandId && !list.some((o) => o.value === form.brandId)) {
+      list.unshift({ value: form.brandId, label: form.brandName || "Current brand" });
+    }
+    return list;
+  }, [approvedSellers, form.brandId, form.brandName]);
 
-  // Editing a banner whose brand isn't in the loaded list yet: add it, so the dropdown can show it.
-  if (form.brandId && !list.some((o) => o.value === form.brandId)) {
-    list.unshift({ value: form.brandId, label: form.brandName || "Current brand" });
-  }
-  return list;
-}, [approvedSellers, form.brandId, form.brandName]);
+  /** Promotional filter: "All brands" first, then every brand. */
+  const promoBrandOptions = useMemo(
+    () => [{ value: ALL_BRANDS, label: "All brands" }, ...brandOptions],
+    [brandOptions],
+  );
 
-// The seller behind the chosen brand, if it's in the loaded list (used for the brand link and name).
-const selectedSeller = useMemo(
-  () => approvedSellers.find((s) => brandOf(s)?.id === form.brandId),
-  [approvedSellers, form.brandId],
-);
+  /** Brand id → plain brand name (no "on sale"), for chips. */
+  const brandNameById = useMemo(() => {
+    const map: Record<string, string> = {};
+    approvedSellers.forEach((s) => {
+      const b = brandOf(s);
+      if (b) map[b.id] = b.name ?? s.name;
+    });
+    if (form.brandId && form.brandName && !map[form.brandId]) map[form.brandId] = form.brandName;
+    return map;
+  }, [approvedSellers, form.brandId, form.brandName]);
 
-// The form now holds the brand id directly, so no guessing.
-const resolvedBrandId = form.brandId;
+  /** The seller behind the brand banner's brand, if loaded (for the "Opens …" link). */
+  const selectedSeller = useMemo(
+    () => approvedSellers.find((s) => brandOf(s)?.id === form.brandId),
+    [approvedSellers, form.brandId],
+  );
 
-  // 1. PROMOTIONAL mode: direct useProductsStore se products fetch karein
+  const resolvedBrandId = form.brandId;
+
+  /**
+   * Whose products the picker shows:
+   * - Brand banner: always the banner's brand.
+   * - Promotional: the brand chosen in the filter, or "" for all brands.
+   */
+  const pickerBrandId =
+    form.mode === "BRAND" ? form.brandId : promoBrandId === ALL_BRANDS ? "" : promoBrandId;
+
+  // ═══════════════════════════════════════════════════════════
+  // Load products for the picker
+  // ═══════════════════════════════════════════════════════════
   useEffect(() => {
-    if (!showEditor || form.mode !== "PROMOTIONAL") return;
-  const search = productSearch.trim();
-  if (!search) return; // nothing typed yet: don't load anything
-    const timer = setTimeout(() => {
-      fetchProducts(
-        1,
-        20,
-        { status: "APPROVED" },
-        productSearch.trim() || undefined,
-      );
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [showEditor, form.mode, productSearch, fetchProducts]);
-
-  // 2. BRAND mode: brand select hote hi uski brandId ke behalf par products fetch karein
-  useEffect(() => {
-  if (!showEditor || form.mode !== "BRAND") return;
-
-  if (!resolvedBrandId) {
-    clearBannerProducts();
-    return;
-  }
-
+    if (!showEditor) return;
     const search = productSearch.trim();
-  if (!search) return; // nothing typed yet: don't load anything
 
-  const timer = setTimeout(() => {
-    void fetchBannerProducts({
-      brandId: resolvedBrandId,
-      search: productSearch.trim(),
-      page: 1,
-      limit: 20,
-    });
-  }, 250);
+    // Brand banner with no brand yet: nothing to list.
+    if (form.mode === "BRAND" && !pickerBrandId) {
+      clearBannerProducts();
+      return;
+    }
+    // All brands and nothing typed: too many products to list, wait for a search.
+    if (!pickerBrandId && !search) return;
 
-  return () => clearTimeout(timer);
-}, [
-  showEditor,
-  form.mode,
-  resolvedBrandId,
-  productSearch,
-  fetchBannerProducts,
-  clearBannerProducts,
-]);
+    // Wait while the user is typing; load at once when only the brand changed.
+    const timer = setTimeout(
+      () => {
+        if (pickerBrandId) {
+          void fetchBannerProducts({ brandId: pickerBrandId, search, page: 1, limit: 20 });
+        } else {
+          fetchProducts(1, 20, { status: "APPROVED" }, search);
+        }
+      },
+      search ? 250 : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [showEditor, form.mode, pickerBrandId, productSearch, fetchBannerProducts, fetchProducts, clearBannerProducts]);
 
-  // Active mode ke mutabiq products list + edit mode ke pre-selected products merge karein
- const availableProducts = useMemo(() => {
-  const sourceList =
-    form.mode === "BRAND" ? (bannerProducts ?? []) : (catalogProducts ?? []);
-  const map = new Map<string, any>();
+  /** The products the picker list shows right now. */
+  const availableProducts = useMemo(() => {
+    if (pickerBrandId) return bannerProducts ?? [];
+    return productSearch.trim() ? catalogProducts ?? [] : [];
+  }, [pickerBrandId, bannerProducts, catalogProducts, productSearch]);
 
-  if (
-    editingBanner &&
-    ((form.mode === "BRAND" && editingBanner.brandId === resolvedBrandId) ||
-      form.mode === "PROMOTIONAL")
-  ) {
-    (editingBanner.products ?? []).forEach((p) => map.set(p.id, p));
-  }
+  const isProductsLoading = pickerBrandId ? loadingBannerProducts : loadingCatalogProducts;
 
-  sourceList.forEach((p: any) => map.set(p.id, p));
-  return Array.from(map.values());
-}, [
-  form.mode,
-  bannerProducts,
-  catalogProducts,
-  editingBanner,
-  resolvedBrandId,
-]);
+  // ═══════════════════════════════════════════════════════════
+  // Picking products
+  // ═══════════════════════════════════════════════════════════
+  const toggleProduct = (p: any) => {
+    const has = form.productIds.includes(p.id);
+    if (!has && form.productIds.length >= MAX_BANNER_PRODUCTS) return;
 
+    setForm((prev) => ({
+      ...prev,
+      productIds: has ? prev.productIds.filter((x) => x !== p.id) : [...prev.productIds, p.id],
+    }));
 
-
-  const isProductsLoading =
-    form.mode === "BRAND" ? loadingBannerProducts : loadingCatalogProducts;
-
-  const toggleProduct = (id: string) => {
-    setForm((prev) => {
-      const has = prev.productIds.includes(id);
-      if (!has && prev.productIds.length >= MAX_BANNER_PRODUCTS) return prev;
-      return {
+    if (!has) {
+      // Remember the name and brand now, while the product is in the list.
+      setPicked((prev) => ({
         ...prev,
-        productIds: has
-          ? prev.productIds.filter((x) => x !== id)
-          : [...prev.productIds, id],
-      };
-    });
+        [p.id]: {
+          id: p.id,
+          name: p.name,
+          brandName: productBrandName(p) ?? (pickerBrandId ? brandNameById[pickerBrandId] : undefined),
+        },
+      }));
+    }
   };
 
-  const handleModeChange = (nextMode: BannerMode) => {
+  const removePicked = (id: string) =>
+    setForm((prev) => ({ ...prev, productIds: prev.productIds.filter((x) => x !== id) }));
 
-    
+  /** Clears everything about the product picker. */
+  const resetPicker = () => {
     setProductSearch("");
+    setPromoBrandId(ALL_BRANDS);
+    setPicked({});
+    clearBannerProducts();
+  };
+
+  // ═══════════════════════════════════════════════════════════
+  // Form actions
+  // ═══════════════════════════════════════════════════════════
+  const handleModeChange = (nextMode: BannerMode) => {
+    resetPicker();
     setForm((prev) => ({
       ...prev,
       mode: nextMode,
       productIds: [],
+      brandId: "",
+      brandName: "",
       ctaLabel:
         nextMode === "BRAND"
           ? prev.ctaLabel === "Shop now" || !prev.ctaLabel
@@ -268,6 +270,29 @@ const resolvedBrandId = form.brandId;
             ? "Shop now"
             : prev.ctaLabel,
     }));
+  };
+
+  /** Brand banner: a new brand means its own products, so the old picks go. */
+  const handleBannerBrandChange = (v: string) => {
+    if (v === form.brandId) return;
+    const seller = approvedSellers.find((s) => brandOf(s)?.id === v);
+    setProductSearch("");
+    setPicked({});
+    clearBannerProducts();
+    setForm((p) => ({
+      ...p,
+      brandId: v,
+      brandName: brandOf(seller)?.name ?? seller?.name ?? "",
+      productIds: [],
+    }));
+  };
+
+  /** Promotional: switching the filter brand keeps everything already picked. */
+  const handlePromoBrandChange = (v: string) => {
+    if (v === promoBrandId) return;
+    setProductSearch("");
+    clearBannerProducts();
+    setPromoBrandId(v);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -287,13 +312,8 @@ const resolvedBrandId = form.brandId;
       }));
       toast({ title: "Image uploaded" });
     } catch (err: any) {
-      const message =
-        err?.response?.data?.message ?? err?.message ?? "Image upload failed";
-      toast({
-        variant: "destructive",
-        title: "Upload failed",
-        description: message,
-      });
+      const message = err?.response?.data?.message ?? err?.message ?? "Image upload failed";
+      toast({ variant: "destructive", title: "Upload failed", description: message });
     } finally {
       setUploading(false);
     }
@@ -301,33 +321,27 @@ const resolvedBrandId = form.brandId;
 
   const openNewForm = () => {
     setEditingBanner(null);
-    setProductSearch("");
-    // setBrandProducts([]);
+    resetPicker();
     setForm(EMPTY_FORM);
     setShowEditor(true);
   };
 
   const handleEditBanner = (item: AdminBannerItem) => {
-    const isBrandBanner =
-      item.link?.type === "BRAND" || Boolean(item.brandId);
+    const isBrandBanner = item.link?.type === "BRAND" || Boolean(item.brandId);
+    // TODO: check the field name the banner GET uses for the brand object.
+    const brand = (item as any).brand as { id?: string; name?: string } | undefined;
 
-    // const matchedSeller = approvedSellers.find((s) => {
-    //   const bId = brandOf(s)?.id;
-    //   return (
-    //     (item.brandId && (bId === item.brandId || s.id === item.brandId)) ||
-    //     (item.link?.target?.slug &&
-    //       (bId === item.link.target.slug ||
-    //         s.name.toLowerCase() === item.link.target.name?.toLowerCase()))
-    //   );
-    // });
-  const brand = (item as any).brand as { id?: string; name?: string } | undefined;
+    const selectedIds = item.productIds?.length ? item.productIds : item.products?.map((p) => p.id) ?? [];
 
-    const selectedIds = item.productIds?.length
-    ? item.productIds
-    : item.products?.map((p) => p.id) ?? [];
+    resetPicker();
+    // The banner's own products become chips straight away.
+    setPicked(
+      Object.fromEntries(
+        (item.products ?? []).map((p: any) => [p.id, { id: p.id, name: p.name, brandName: productBrandName(p) }]),
+      ),
+    );
 
     setEditingBanner(item);
-    setProductSearch("");
     setForm({
       mode: isBrandBanner ? "BRAND" : "PROMOTIONAL",
       title: item.title ?? "",
@@ -339,8 +353,8 @@ const resolvedBrandId = form.brandId;
       ctaLabel: item.ctaLabel || (isBrandBanner ? "Shop all" : "Shop now"),
       market: "PK",
       isActive: item.isActive,
-       brandId: item.brandId ?? brand?.id ?? "",
-    brandName: brand?.name ?? item.link?.target?.name ?? "",
+      brandId: item.brandId ?? brand?.id ?? "",
+      brandName: brand?.name ?? item.link?.target?.name ?? "",
     });
     setShowEditor(true);
   };
@@ -352,18 +366,10 @@ const resolvedBrandId = form.brandId;
       toast(
         res.success
           ? { title: res.message }
-          : {
-              variant: "destructive",
-              title: "Couldn't delete banner",
-              description: res.message,
-            },
+          : { variant: "destructive", title: "Couldn't delete banner", description: res.message },
       );
-
       if (res.success) {
-        if (editingBanner?.id === item.id) {
-          setEditingBanner(null);
-          setForm(EMPTY_FORM);
-        }
+        if (editingBanner?.id === item.id) openNewForm();
         fetchBanners({ market: "PK", page: 1, limit: 20 });
       }
     } finally {
@@ -373,35 +379,17 @@ const resolvedBrandId = form.brandId;
 
   const handleSubmit = async () => {
     if (!form.title.trim()) {
-      toast({
-        variant: "destructive",
-        title: "Title required",
-        description: "Please enter a banner title.",
-      });
+      toast({ variant: "destructive", title: "Title required", description: "Please enter a banner title." });
       return;
     }
-
     if (!form.imageKey) {
-      toast({
-        variant: "destructive",
-        title: "Image required",
-        description: "Please upload a hero image first.",
-      });
+      toast({ variant: "destructive", title: "Image required", description: "Please upload a hero image first." });
       return;
     }
-
-
-
-
-
-
-    
 
     let dto: CreateBannerDto;
 
     if (form.mode === "PROMOTIONAL") {
-
-
       dto = {
         bannerType: "PROMOTIONAL",
         title: form.title.trim(),
@@ -414,14 +402,10 @@ const resolvedBrandId = form.brandId;
       };
     } else {
       if (!resolvedBrandId) {
-        toast({
-          variant: "destructive",
-          title: "Brand required",
-          description: "Please select an approved brand.",
-        });
+        toast({ variant: "destructive", title: "Brand required", description: "Please select an approved brand." });
         return;
       }
-
+      const sort = Number(form.sortOrder);
       dto = {
         title: form.title.trim(),
         subtitle: form.subtitle.trim() || undefined,
@@ -430,16 +414,13 @@ const resolvedBrandId = form.brandId;
         brandId: resolvedBrandId,
         productIds: form.productIds,
         ctaLabel: form.ctaLabel.trim() || "Shop all",
-        sortOrder: Number(form.sortOrder) || 1,
+        sortOrder: Number.isFinite(sort) && form.sortOrder.trim() !== "" ? sort : 1,
         market: form.market.trim() || "PK",
       };
     }
 
     const res = editingBanner?.id
-      ? await updateBanner(editingBanner.id, {
-          ...dto,
-          isActive: form.isActive,
-        })
+      ? await updateBanner(editingBanner.id, { ...dto, isActive: form.isActive })
       : await createBanner(dto);
 
     toast(
@@ -447,87 +428,72 @@ const resolvedBrandId = form.brandId;
         ? { title: res.message }
         : {
             variant: "destructive",
-            title: editingBanner?.id
-              ? "Couldn't update banner"
-              : "Couldn't create banner",
+            title: editingBanner?.id ? "Couldn't update banner" : "Couldn't create banner",
             description: res.message,
           },
     );
 
     if (res.success) {
-      setEditingBanner(null);
-      setForm(EMPTY_FORM);
-      // setBrandProducts([]);
+      openNewForm();
       fetchBanners({ market: "PK", page: 1, limit: 20 });
     }
   };
 
-  const previewImage =
-    resolveMediaSrc(form.previewUrl) || resolveMediaSrc(form.imageKey);
+  const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) => {
+    const currentActive = Boolean(item.live ?? item.isActive);
+    const nextActive = typeof nextChecked === "boolean" ? nextChecked : !currentActive;
 
-  const showProductPicker =
-    form.mode === "PROMOTIONAL" ||
-    (form.mode === "BRAND" && Boolean(resolvedBrandId));
-
-
-
-
-
-
-    const [togglingId, setTogglingId] = useState<string | null>(null);
-
-const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) => {
-  const currentActive = Boolean(item.live ?? item.isActive);
-  const nextActive = typeof nextChecked === "boolean" ? nextChecked : !currentActive;
-
-  // Optimistic / immediate UI sync
-  setForm((prev) => ({ ...prev, isActive: nextActive }));
-   setEditingBanner((prev) =>
-    prev && prev.id === item.id
-      ? { ...prev, isActive: nextActive, live: nextActive }
-      : prev,
-  );
-  setTogglingId(item.id);
-
-  try {
-    const res = await toggleBannerStatus(item.id, currentActive);
-    toast(
-      res.success
-        ? { title: res.message }
-        : {
-            variant: "destructive",
-            title: "Couldn't update status",
-            description: res.message,
-          },
+    // Show the new state at once; the list is reloaded after the server answers.
+    setForm((prev) => ({ ...prev, isActive: nextActive }));
+    setEditingBanner((prev) =>
+      prev && prev.id === item.id ? { ...prev, isActive: nextActive, live: nextActive } : prev,
     );
+    setTogglingId(item.id);
 
-    if (res.success) {
-      fetchBanners({ market: "PK", page: 1, limit: 20 });
+    try {
+      const res = await toggleBannerStatus(item.id, currentActive);
+      toast(
+        res.success
+          ? { title: res.message }
+          : { variant: "destructive", title: "Couldn't update status", description: res.message },
+      );
+      if (res.success) fetchBanners({ market: "PK", page: 1, limit: 20 });
+    } finally {
+      setTogglingId(null);
     }
-  } finally {
-    setTogglingId(null);
-  }
-};
+  };
 
+  // ═══════════════════════════════════════════════════════════
+  // Values for the screen
+  // ═══════════════════════════════════════════════════════════
+  const previewImage = resolveMediaSrc(form.previewUrl) || resolveMediaSrc(form.imageKey);
+
+  const showProductPicker = form.mode === "PROMOTIONAL" || (form.mode === "BRAND" && Boolean(resolvedBrandId));
+
+  const searchText = productSearch.trim();
+  const emptyMessage = pickerBrandId
+    ? searchText
+      ? `No product in this brand matches “${searchText}”.`
+      : "This brand has no approved products yet."
+    : searchText
+      ? `No approved product matches “${searchText}”.`
+      : "Pick a brand, or type a product name to search all brands.";
+
+  // ═══════════════════════════════════════════════════════════
+  // Screen
+  // ═══════════════════════════════════════════════════════════
   return (
     <div className="flex flex-col gap-4">
-      {/* Existing Banners List */}
+      {/* ── Existing banners ─────────────────────────────── */}
       <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-[15px] font-semibold">
-              Home Banners ({banners.length})
-            </h2>
+            <h2 className="text-[15px] font-semibold">Home Banners ({banners.length})</h2>
             <p className="text-xs text-muted-foreground">
-              Manage Promotional (URL + products) and Brand (brand + products) banners.
+              Manage Promotional (products from any brand) and Brand (one brand + its products) banners.
             </p>
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-9 cursor-pointer rounded-[10px]"
-            onClick={openNewForm}
-          >
+          <Button type="button" variant="secondary" className="h-9 cursor-pointer rounded-[10px]" onClick={openNewForm}>
             <Plus /> Add Banner
           </Button>
         </div>
@@ -535,20 +501,13 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
         {loadingBanners ? (
           <p className="text-[13px] text-muted-foreground">Loading banners...</p>
         ) : banners.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">
-            No banners found. Create one below.
-          </p>
+          <p className="text-[13px] text-muted-foreground">No banners found. Create one below.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {banners.map((item) => {
               const thumb = resolveMediaSrc(item.image || item.imageKey);
-              const isBrand =
-                item.link?.type === "BRAND" || Boolean(item.brandId);
-              // const linkLabel = isBrand
-              //   ? `Brand: ${item.link?.target?.name ?? item.link?.path ?? item.brandId ?? "—"}`
-              //   : `URL: ${item.link?.url || item.link?.path || "—"}`;
-              const productNames =
-                item.products?.map((p) => p.name).filter(Boolean) ?? [];
+              const isBrand = item.link?.type === "BRAND" || Boolean(item.brandId);
+              const productNames = item.products?.map((p) => p.name).filter(Boolean) ?? [];
               const isEditing = editingBanner?.id === item.id;
 
               return (
@@ -556,18 +515,13 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                   key={item.id}
                   className={cn(
                     "flex flex-col justify-between gap-3 rounded-xl border p-3.5",
-                    isEditing
-                      ? "border-primary bg-accent/40"
-                      : "border-input bg-white",
+                    isEditing ? "border-primary bg-accent/40" : "border-input bg-white",
                   )}
                 >
                   <div className="flex items-start gap-3">
                     {thumb ? (
-                      <img
-                        src={thumb}
-                        alt={item.title}
-                        className="h-16 w-24 shrink-0 rounded-lg border object-cover"
-                      />
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt={item.title} className="h-16 w-24 shrink-0 rounded-lg border object-cover" />
                     ) : (
                       <div className="grid h-16 w-24 shrink-0 place-items-center rounded-lg border bg-muted text-[11px] text-muted-foreground">
                         No image
@@ -576,41 +530,18 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold">
-                          {item.title}
-                        </span>
-                        <StatusBadge tone="info">
-                          {isBrand ? "BRAND" : item.bannerType || "PROMOTIONAL"}
-                        </StatusBadge>
-                        <StatusBadge
-                          tone={
-                            item.live || item.isActive ? "success" : "warning"
-                          }
-                        >
+                        <span className="truncate text-sm font-semibold">{item.title}</span>
+                        <StatusBadge tone="info">{isBrand ? "BRAND" : item.bannerType || "PROMOTIONAL"}</StatusBadge>
+                        <StatusBadge tone={item.live || item.isActive ? "success" : "warning"}>
                           {item.live || item.isActive ? "Live" : "Inactive"}
                         </StatusBadge>
                       </div>
-
-                      {item.subtitle && (
-                        <p className="truncate text-xs text-muted-foreground">
-                          {item.subtitle}
-                        </p>
-                      )}
-
-                      {/* <p className="truncate text-xs text-muted-foreground">
-                        {linkLabel}
-                      </p> */}
-
+                      {item.subtitle && <p className="truncate text-xs text-muted-foreground">{item.subtitle}</p>}
                       <p className="text-xs text-muted-foreground">
-                        CTA: {item.ctaLabel || "—"} · Order:{" "}
-                        {item.sortOrder ?? 0}
+                        CTA: {item.ctaLabel || "—"} · Order: {item.sortOrder ?? 0}
                       </p>
-
                       <p className="truncate text-xs text-muted-foreground">
-                        Products ({productNames.length}):{" "}
-                        {productNames.length
-                          ? productNames.join(", ")
-                          : "None"}
+                        Products ({productNames.length}): {productNames.length ? productNames.join(", ") : "None"}
                       </p>
                     </div>
                   </div>
@@ -644,69 +575,52 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
         )}
       </Card>
 
-      {/* Banner Create / Edit Form */}
+      {/* ── Create / edit form ───────────────────────────── */}
       {showEditor && (
         <Card className="flex flex-col gap-4 rounded-2xl p-[18px] shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h3 className="text-[15px] font-semibold">
-                {editingBanner
-                  ? `Edit Banner: ${editingBanner.title}`
-                  : "Create Banner"}
+                {editingBanner ? `Edit Banner: ${editingBanner.title}` : "Create Banner"}
               </h3>
-              {editingBanner && (
-                <StatusBadge tone="info">Edit mode</StatusBadge>
-              )}
+              {editingBanner && <StatusBadge tone="info">Edit mode</StatusBadge>}
             </div>
 
             <div className="flex items-center gap-3">
-            {editingBanner && (
-  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-    <Switch
-      id="edit-banner-active"
-      checked={form.isActive}
-      disabled={togglingId === editingBanner.id || saving}
-      onCheckedChange={(checked) => handleToggleStatus(editingBanner, checked)}
-      aria-label="Banner active status"
-    />
-    <label htmlFor="edit-banner-active" className="cursor-pointer">
-      {togglingId === editingBanner.id
-        ? "Updating..."
-        : form.isActive
-          ? "Active"
-          : "Inactive"}
-    </label>
-  </div>
-)}
+              {editingBanner && (
+                <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                  <Switch
+                    id="edit-banner-active"
+                    checked={form.isActive}
+                    disabled={togglingId === editingBanner.id || saving}
+                    onCheckedChange={(checked) => handleToggleStatus(editingBanner, checked)}
+                    aria-label="Banner active status"
+                  />
+                  <label htmlFor="edit-banner-active" className="cursor-pointer">
+                    {togglingId === editingBanner.id ? "Updating..." : form.isActive ? "Active" : "Inactive"}
+                  </label>
+                </div>
+              )}
 
-              {/* Banner Type Switcher */}
+              {/* Banner type switcher (new banners only) */}
               {!editingBanner && (
-              <div className="flex rounded-[10px] border bg-muted p-0.5">
-                <button
-                  type="button"
-                  onClick={() => handleModeChange("PROMOTIONAL")}
-                  className={cn(
-                    "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                    form.mode === "PROMOTIONAL"
-                      ? "bg-white text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Promotional
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModeChange("BRAND")}
-                  className={cn(
-                    "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                    form.mode === "BRAND"
-                      ? "bg-white text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Brand
-                </button>
-              </div>
+                <div className="flex rounded-[10px] border bg-muted p-0.5">
+                  {(["PROMOTIONAL", "BRAND"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => form.mode !== m && handleModeChange(m)}
+                      className={cn(
+                        "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                        form.mode === m
+                          ? "bg-white text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {m === "PROMOTIONAL" ? "Promotional" : "Brand"}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -721,15 +635,9 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                   <Input
                     id="banner-title"
                     className="h-10 rounded-[10px] bg-white"
-                    placeholder={
-                      form.mode === "PROMOTIONAL"
-                        ? "Winter promo"
-                        : "Featured: new festive edit"
-                    }
+                    placeholder={form.mode === "PROMOTIONAL" ? "Winter promo" : "Featured: new festive edit"}
                     value={form.title}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, title: e.target.value }))
-                    }
+                    onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
                   />
                 </div>
                 <div>
@@ -739,35 +647,15 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                   <Input
                     id="banner-subtitle"
                     className="h-10 rounded-[10px] bg-white"
-                    placeholder={
-                      form.mode === "PROMOTIONAL"
-                        ? "Up to 30% off"
-                        : "Hand-embroidered from Lahore"
-                    }
+                    placeholder={form.mode === "PROMOTIONAL" ? "Up to 30% off" : "Hand-embroidered from Lahore"}
                     value={form.subtitle}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, subtitle: e.target.value }))
-                    }
+                    onChange={(e) => setForm((p) => ({ ...p, subtitle: e.target.value }))}
                   />
                 </div>
               </div>
 
-           {form.mode === "PROMOTIONAL" ? (
+              {form.mode === "PROMOTIONAL" ? (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  {/* <div className="sm:col-span-2">
-                    <Label htmlFor="banner-url" className={labelClass}>
-                      Destination URL
-                    </Label>
-                    <Input
-                      id="banner-url"
-                      className="h-10 rounded-[10px] bg-white"
-                      placeholder="https://aariy.com/winter"
-                      value={form.url}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, url: e.target.value }))
-                      }
-                    />
-                  </div> */}
                   <div>
                     <Label htmlFor="banner-cta" className={labelClass}>
                       CTA Label
@@ -777,9 +665,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                       className="h-10 rounded-[10px] bg-white"
                       placeholder="Shop now"
                       value={form.ctaLabel}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, ctaLabel: e.target.value }))
-                      }
+                      onChange={(e) => setForm((p) => ({ ...p, ctaLabel: e.target.value }))}
                     />
                   </div>
                 </div>
@@ -791,23 +677,10 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                       value={form.brandId}
                       options={brandOptions}
                       placeholder="Choose approved brand"
-                      onChange={(v) => {
-                            const seller = approvedSellers.find((s) => brandOf(s)?.id === v);
-
-                        setProductSearch("");
-                        setForm((p) => ({
-                          ...p,
-                          sellerId: v,
-                        brandId: v,
-      brandName: brandOf(seller)?.name ?? seller?.name ?? "",
-      productIds: [],
-                        }));
-                      }}
+                      onChange={handleBannerBrandChange}
                     />
                     {selectedSeller && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Opens {brandUrl(selectedSeller)}
-                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">Opens {brandUrl(selectedSeller)}</p>
                     )}
                   </div>
                   <div>
@@ -819,9 +692,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                       className="h-10 rounded-[10px] bg-white"
                       placeholder="Shop all"
                       value={form.ctaLabel}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, ctaLabel: e.target.value }))
-                      }
+                      onChange={(e) => setForm((p) => ({ ...p, ctaLabel: e.target.value }))}
                     />
                   </div>
                   <div>
@@ -835,16 +706,14 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                       className="h-10 rounded-[10px] bg-white"
                       placeholder="1"
                       value={form.sortOrder}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, sortOrder: e.target.value }))
-                      }
+                      onChange={(e) => setForm((p) => ({ ...p, sortOrder: e.target.value }))}
                     />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Hero Image Upload */}
+            {/* Hero image upload */}
             <div className="flex flex-col gap-2">
               <span className={labelClass + " mb-0"}>Hero image</span>
               <button
@@ -852,24 +721,14 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                 disabled={uploading}
                 className={cn(
                   "relative grid h-[120px] w-full cursor-pointer place-items-center overflow-hidden rounded-xl border md:w-[240px]",
-                  previewImage
-                    ? "border-input"
-                    : "border-dashed border-[#D9805B] bg-accent text-[#D9805B]",
+                  previewImage ? "border-input" : "border-dashed border-[#D9805B] bg-accent text-[#D9805B]",
                 )}
-                style={
-                  previewImage
-                    ? { background: `center / cover url("${previewImage}")` }
-                    : undefined
-                }
+                style={previewImage ? { background: `center / cover url("${previewImage}")` } : undefined}
                 onClick={() => fileRef.current?.click()}
-                aria-label={
-                  previewImage ? "Change hero image" : "Upload hero image"
-                }
+                aria-label={previewImage ? "Change hero image" : "Upload hero image"}
               >
                 {uploading ? (
-                  <span className="rounded bg-white/90 px-2 py-1 text-xs font-medium text-foreground">
-                    Uploading...
-                  </span>
+                  <span className="rounded bg-white/90 px-2 py-1 text-xs font-medium text-foreground">Uploading...</span>
                 ) : (
                   !previewImage && (
                     <span className="flex flex-col items-center gap-1 text-xs">
@@ -886,20 +745,18 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                 onChange={handleFileChange}
               />
               <p className="max-w-[240px] truncate text-xs text-muted-foreground">
-                {form.imageKey
-                  ? `Key: ${form.imageKey}`
-                  : "Wide image, at least 1600×700."}
+                {form.imageKey ? `Key: ${form.imageKey}` : "Wide image, at least 1600×700."}
               </p>
             </div>
           </div>
 
-          {/* Product Picker: All products in PROMOTIONAL, Brand-filtered products in BRAND */}
+          {/* ── Product picker ─────────────────────────────── */}
           {showProductPicker && (
             <div className="flex flex-col gap-2.5 border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13px] font-semibold">
                   {form.mode === "BRAND"
-                    ? `Products for ${selectedSeller?.name ?? "selected brand"}`
+                    ? `Products for ${selectedSeller?.name ?? (form.brandName || "selected brand")}`
                     : "Pick Products"}
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -907,60 +764,86 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                 </span>
               </div>
 
-              <div className="relative max-w-xs">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="h-9 rounded-[10px] bg-white pl-8 text-xs"
-                  placeholder={
-                    form.mode === "BRAND"
-                      ? "Search brand products..."
-                      : "Search products..."
-                  }
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                />
+              {/* Picked products as chips; they stay when the brand filter or search changes */}
+              {form.productIds.length > 0 && (
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Picked products">
+                  {form.productIds.map((id) => {
+                    const p = picked[id];
+                    return (
+                      <li
+                        key={id}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-input bg-white py-1 pl-3 pr-1 text-xs"
+                      >
+                        <span className="max-w-[180px] truncate font-medium">{p?.name ?? "Product"}</span>
+                        {form.mode === "PROMOTIONAL" && p?.brandName && (
+                          <span className="text-muted-foreground">· {p.brandName}</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p?.name ?? "product"}`}
+                          className="grid h-6 w-6 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => removePicked(id)}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <div className="flex flex-wrap items-end gap-3">
+                {form.mode === "PROMOTIONAL" && (
+                  <div className="w-full sm:w-56">
+                    <FilterSelect
+                      label="Brand"
+                      value={promoBrandId}
+                      options={promoBrandOptions}
+                      onChange={handlePromoBrandChange}
+                    />
+                  </div>
+                )}
+                <div className="relative w-full max-w-xs">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label="Search products"
+                    className="h-9 rounded-[10px] bg-white pl-8 text-xs"
+                    placeholder={pickerBrandId ? "Search this brand's products..." : "Search all products..."}
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                  />
+                </div>
               </div>
 
               {isProductsLoading ? (
-                <p className="text-[13px] text-muted-foreground">
-                  Loading products...
-                </p>
+                <p className="text-[13px] text-muted-foreground">Loading products...</p>
               ) : availableProducts.length === 0 ? (
-                <p className="text-[13px] text-muted-foreground">
-                  {form.mode === "BRAND"
-                    ? "This brand has no approved products yet."
-                    : "No approved products found."}
-                </p>
+                <p className="text-[13px] text-muted-foreground">{emptyMessage}</p>
               ) : (
                 <ul className="grid max-h-[260px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {availableProducts.map((p: any) => {
                     const checked = form.productIds.includes(p.id);
-                    const full =
-                      !checked &&
-                      form.productIds.length >= MAX_BANNER_PRODUCTS;
+                    const full = !checked && form.productIds.length >= MAX_BANNER_PRODUCTS;
+                    const brandLabel = !pickerBrandId ? productBrandName(p) : undefined;
                     return (
                       <li key={p.id}>
                         <label
                           className={cn(
                             "flex cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2 text-sm",
-                            checked
-                              ? "border-primary bg-accent/50"
-                              : "border-input",
+                            checked ? "border-primary bg-accent/50" : "border-input",
                             full && "cursor-not-allowed opacity-50",
                           )}
                         >
                           <Checkbox
                             checked={checked}
                             disabled={full}
-                            onCheckedChange={() => toggleProduct(p.id)}
+                            onCheckedChange={() => toggleProduct(p)}
                             className="h-4 w-4 rounded"
                           />
-                          <span className="min-w-0 flex-1 truncate">
-                            {p.name}
-                          </span>
-                          {/* <span className="whitespace-nowrap text-xs text-muted-foreground">
-                            {formatPKR(getSafeProductPrice(p))}
-                          </span> */}
+                          <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                          {brandLabel && (
+                            <span className="whitespace-nowrap text-xs text-muted-foreground">{brandLabel}</span>
+                          )}
                         </label>
                       </li>
                     );
@@ -972,13 +855,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
 
           <div className="flex justify-end gap-2 border-t pt-3">
             {editingBanner && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="cursor-pointer rounded-[10px]"
-                onClick={openNewForm}
-              >
+              <Button type="button" variant="ghost" size="sm" className="cursor-pointer rounded-[10px]" onClick={openNewForm}>
                 Cancel edit
               </Button>
             )}
@@ -989,11 +866,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
               className="cursor-pointer rounded-[10px]"
               onClick={handleSubmit}
             >
-              {saving
-                ? "Saving..."
-                : editingBanner
-                  ? "Update Banner"
-                  : "Create Banner"}
+              {saving ? "Saving..." : editingBanner ? "Update Banner" : "Create Banner"}
             </Button>
           </div>
         </Card>
@@ -1001,8 +874,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[13px] text-muted-foreground">
-          Last edited by {stamp?.updatedBy ?? "—"},{" "}
-          {formatStamp(stamp?.updatedAt)}. Every change is logged.
+          Last edited by {stamp?.updatedBy ?? "—"}, {formatStamp(stamp?.updatedAt)}. Every change is logged.
         </p>
       </div>
     </div>

@@ -42,6 +42,11 @@ export default function ProductsListPage() {
   const [categoryId, setCategoryId] = useState(ALL);
   const [page, setPage] = useState(1);
 
+  useEffect(()=>{
+    fetchSellers(),
+    fetchCategories
+  },[])
+
   useEffect(() => {
     setPage(1);
   }, [tab, search, sellerId, categoryId]);

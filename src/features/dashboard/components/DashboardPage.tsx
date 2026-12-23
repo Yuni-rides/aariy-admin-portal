@@ -19,8 +19,7 @@ import { downloadCsv, formatPKR } from "@/lib/format";
 import { useDashboardStore } from "../dashboard.store";
 import {
   STAT_CARDS,
-  orderStatusLabelMap,
-  orderStatusToneMap,
+
 } from "../dashboard.helpers";
 
 export default function DashboardPage() {
@@ -31,12 +30,8 @@ export default function DashboardPage() {
   }, [fetchDashboard]);
 
   const handleExport = () => {
-    if (!data) return;
-    downloadCsv(
-      "aariy-dashboard-report.csv",
-      ["Metric", "Value"],
-      STAT_CARDS.map((s) => [s.label, data.stats[s.key] ?? ""]),
-    );
+
+ 
   };
 
   return (
@@ -62,7 +57,7 @@ export default function DashboardPage() {
       {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {STAT_CARDS.map((stat) => {
-          const value = data?.stats[stat.key];
+          const value = 5;
           const card = (
             <Card className="h-full rounded-2xl p-[18px] shadow-none">
               <div className="text-[13px] text-muted-foreground">{stat.label}</div>
@@ -90,60 +85,7 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Recent orders */}
-        <Card className="rounded-2xl p-[18px] shadow-none lg:col-span-2">
-          <h2 className="mb-3 text-[15px] font-semibold">Recent orders</h2>
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Order</TableHead>
-                <TableHead>Sellers</TableHead>
-                <TableHead>Total (COD)</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-0" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading || !data ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center">
-                    Loading...
-                  </TableCell>
-                </TableRow>
-              ) : data.recentOrders.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center">
-                    No recent orders
-                  </TableCell>
-                </TableRow>
-              ) : (
-                data.recentOrders.map((order) => (
-                  <TableRow key={order.id}>
-                    <TableCell className="font-medium">
-                      {order.orderNumber}
-                    </TableCell>
-                    <TableCell>{order.sellerCount}</TableCell>
-                    <TableCell>{formatPKR(order.totalCod)}</TableCell>
-                    <TableCell>
-                      <StatusBadge tone={orderStatusToneMap[order.status]}>
-                        {orderStatusLabelMap[order.status]}
-                      </StatusBadge>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        asChild
-                        variant="secondary"
-                        size="sm"
-                        className="cursor-pointer rounded-[10px]"
-                      >
-                        <Link href={`/orders?order=${order.orderNumber}`}>Open</Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </Card>
+      
 
         {/* Needs attention */}
         <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
