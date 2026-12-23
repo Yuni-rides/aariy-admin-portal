@@ -1,38 +1,11 @@
-import type { StatusTone } from "@/components/ui/StatusBadge";
 import { Category } from "@/features/categories/categories.types";
 import { getCategoryPath } from "@/features/categories/categories.helpers";
-import { Approval, CommissionRule, CommissionScope, SellerType, TaxRule } from "./tiers.types";
+import { CommissionRule, CommissionTarget, Dated, TaxBase, TaxRate } from "./tiers.types";
 
-export const commissionScopeLabelMap: Record<CommissionScope, string> = {
-  DEFAULT: "Default",
-  CATEGORY: "Category tier",
-  SELLER: "Seller tier",
+export const taxBaseMap: Record<TaxBase, { name: string; hint: string }> = {
+  COMMISSION: { name: "Tax on commission", hint: "Taken from the vendor's payout" },
+  PRODUCT: { name: "Tax on products", hint: "Added to what the customer pays" },
 };
-
-/** Higher wins when more than one tier matches a suborder. */
-export const SCOPE_PRIORITY: Record<CommissionScope, number> = {
-  SELLER: 3,
-  CATEGORY: 2,
-  DEFAULT: 1,
-};
-
-export const sellerTypeLabelMap: Record<SellerType, string> = {
-  SOLE_PROP: "Sole proprietor",
-  AOP: "Partnership (AOP)",
-  COMPANY: "Company",
-};
-
-export const PROVINCES = [
-  "Punjab",
-  "Sindh",
-  "Khyber Pakhtunkhwa",
-  "Balochistan",
-  "Islamabad (ICT)",
-  "Gilgit-Baltistan",
-  "Azad Jammu & Kashmir",
-];
-
-export const TAX_TYPE_SUGGESTIONS = ["Sales tax", "Withholding tax"];
 
 export const formatRate = (bps: number) =>
   `${(bps / 100).toLocaleString("en-PK", { maximumFractionDigits: 2 })}%`;
@@ -50,7 +23,7 @@ export const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** Day before a YYYY-MM-DD date, for closing the rule a new version replaces. */
+/** Day before a YYYY-MM-DD date, for ending the rate a new one replaces. */
 export const dayBefore = (iso: string) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
@@ -67,58 +40,61 @@ export const formatDay = (iso?: string | null) =>
       })
     : "—";
 
-type RuleLike = {
-  status: string;
-  effectiveFrom: string;
-  approval?: Approval | null;
-};
+const appliesOn = (r: Dated, date: string) =>
+  r.effectiveFrom <= date && (!r.effectiveTo || r.effectiveTo >= date);
 
-const LIVE = ["APPROVED", "PUBLISHED"];
+/** The rate that applies today. */
+export const currentRate = <T extends Dated>(list: T[], date = todayIso()) =>
+  list.find((r) => appliesOn(r, date)) ?? null;
 
-export const isPendingApproval = (r: RuleLike) =>
-  r.status === "DRAFT" && r.approval?.status === "PENDING";
-
-/** Status shown in the tables. */
-export function getRuleBadge(r: RuleLike): { label: string; tone: StatusTone } {
-  if (r.status === "RETIRED") return { label: "Retired", tone: "neutral" };
-  if (LIVE.includes(r.status)) {
-    if (r.effectiveFrom > todayIso()) return { label: "Scheduled", tone: "info" };
-    return { label: r.status === "PUBLISHED" ? "Published" : "Active", tone: "success" };
-  }
-  if (r.approval?.status === "PENDING") return { label: "Awaiting 2nd approver", tone: "warning" };
-  if (r.approval?.status === "REJECTED") return { label: "Rejected", tone: "danger" };
-  return { label: "Draft", tone: "neutral" };
-}
-
-export const isLive = (r: RuleLike) => LIVE.includes(r.status);
-
-export function commissionTarget(r: Pick<CommissionRule, "scope" | "sellerName" | "categoryName">) {
-  if (r.scope === "SELLER") return r.sellerName ?? "—";
-  if (r.scope === "CATEGORY") return r.categoryName ?? "—";
-  return "All sellers";
-}
-
-/** Rules that compete for the same slot: one live default, one per category, one per seller. */
-export const sameCommissionTarget = (
-  a: Pick<CommissionRule, "scope" | "sellerId" | "categoryId">,
-  b: Pick<CommissionRule, "scope" | "sellerId" | "categoryId">,
-) =>
-  a.scope === b.scope &&
-  (a.scope === "DEFAULT" ||
-    (a.scope === "SELLER" && a.sellerId === b.sellerId) ||
-    (a.scope === "CATEGORY" && a.categoryId === b.categoryId));
-
-export const sameTaxTarget = (
-  a: Pick<TaxRule, "province" | "sellerType" | "taxType">,
-  b: Pick<TaxRule, "province" | "sellerType" | "taxType">,
-) =>
-  a.province === b.province &&
-  a.sellerType === b.sellerType &&
-  a.taxType.trim().toLowerCase() === b.taxType.trim().toLowerCase();
+/** The change waiting for its start date, if any. */
+export const plannedRate = <T extends Dated>(list: T[], date = todayIso()) =>
+  list.find((r) => r.effectiveFrom > date) ?? null;
 
 /**
- * The commission tier that applies to a suborder on `onDate`.
- * A category tier also covers that category's sub-categories; the deepest match wins.
+ * Start `next` on its date. The rate before it ends the day before, and any change
+ * planned for the same day or later is replaced.
+ */
+export function startRate<T extends Dated>(list: T[], same: (r: T) => boolean, next: T): T[] {
+  const kept = list
+    .filter((r) => !same(r) || r.effectiveFrom < next.effectiveFrom)
+    .map((r) =>
+      same(r) && (!r.effectiveTo || r.effectiveTo >= next.effectiveFrom)
+        ? { ...r, effectiveTo: dayBefore(next.effectiveFrom) }
+        : r,
+    );
+  return [next, ...kept];
+}
+
+/** Drop a planned change; the rate it was going to replace carries on. */
+export function cancelPlanned<T extends Dated>(list: T[], planned: T, same: (r: T) => boolean): T[] {
+  const lastDay = dayBefore(planned.effectiveFrom);
+  return list
+    .filter((r) => r.id !== planned.id)
+    .map((r) => (same(r) && r.effectiveTo === lastDay ? { ...r, effectiveTo: null } : r));
+}
+
+export const targetKey = (t: CommissionTarget) =>
+  t.scope === "DEFAULT" ? "DEFAULT" : `${t.scope}:${t.scope === "SELLER" ? t.sellerId : t.categoryId}`;
+
+export const targetName = (t: CommissionTarget) =>
+  t.scope === "DEFAULT" ? "Default commission" : (t.scope === "SELLER" ? t.sellerName : t.categoryName) ?? "—";
+
+/** Sellers and categories with their own rate today or planned, sellers first. */
+export function ownRates(rules: CommissionRule[]) {
+  const groups = new Map<string, CommissionRule[]>();
+  rules.forEach((r) => {
+    if (r.scope !== "DEFAULT") groups.set(targetKey(r), [...(groups.get(targetKey(r)) ?? []), r]);
+  });
+  return Array.from(groups.entries())
+    .map(([key, list]) => ({ key, target: list[0], current: currentRate(list), planned: plannedRate(list) }))
+    .filter((g) => g.current || g.planned)
+    .sort((a, b) => b.target.scope.localeCompare(a.target.scope) || targetName(a.target).localeCompare(targetName(b.target)));
+}
+
+/**
+ * The commission rate for a suborder on `onDate`.
+ * A category rate also covers its sub-categories; the deepest match wins.
  */
 export function resolveCommission(
   rules: CommissionRule[],
@@ -127,12 +103,7 @@ export function resolveCommission(
   categoryId: string | null,
   onDate = todayIso(),
 ): CommissionRule | null {
-  const live = rules.filter(
-    (r) =>
-      r.status === "APPROVED" &&
-      r.effectiveFrom <= onDate &&
-      (!r.effectiveTo || r.effectiveTo >= onDate),
-  );
+  const live = rules.filter((r) => appliesOn(r, onDate));
   if (sellerId) {
     const seller = live.find((r) => r.scope === "SELLER" && r.sellerId === sellerId);
     if (seller) return seller;
@@ -147,8 +118,19 @@ export function resolveCommission(
   return live.find((r) => r.scope === "DEFAULT") ?? null;
 }
 
-/** Live and in-progress rules first, newest effective date first; retired at the end. */
-export function sortRules<T extends { status: string; effectiveFrom: string }>(list: T[]) {
-  const rank = (r: T) => (r.status === "RETIRED" ? 1 : 0);
-  return [...list].sort((a, b) => rank(a) - rank(b) || b.effectiveFrom.localeCompare(a.effectiveFrom));
+export const taxRates = (rates: TaxRate[], base: TaxBase) => rates.filter((r) => r.base === base);
+
+/** One item's money, in whole rupees. */
+export function payoutExample(price: number, commissionBps: number, taxOnCommissionBps: number, taxOnProductBps: number) {
+  const part = (amount: number, bps: number) => Math.round((amount * bps) / 10_000);
+  const commission = part(price, commissionBps);
+  const commissionTax = part(commission, taxOnCommissionBps);
+  const productTax = part(price, taxOnProductBps);
+  return {
+    commission,
+    commissionTax,
+    productTax,
+    customerPays: price + productTax,
+    vendorGets: price - commission - commissionTax,
+  };
 }
