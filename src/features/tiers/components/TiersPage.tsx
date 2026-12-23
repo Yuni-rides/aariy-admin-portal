@@ -29,7 +29,7 @@ export default function TiersPage() {
       <div>
         <h1 className="text-2xl font-semibold">Tier Management</h1>
         <p className="text-[13px] text-muted-foreground">
-          What each vendor plan costs and what it gives.
+          Vendor plans, commission and sales tax.
         </p>
       </div>
 
@@ -70,7 +70,7 @@ export default function TiersPage() {
       )}
       {view === "COMMISSION" && (
         <div role="tabpanel">
-          <CommissionTaxTab />
+          <CommissionTaxTab canManage={canManage} />
         </div>
       )}
     </div>
