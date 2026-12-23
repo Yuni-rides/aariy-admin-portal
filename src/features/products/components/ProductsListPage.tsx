@@ -36,7 +36,7 @@ export default function ProductsListPage() {
   const { categories, fetchCategories } = useCategoriesStore();
   const { sellers: storeSellers, fetchSellers } = useSellersStore();
 
-  const [tab, setTab] = useState<ProductStatus | typeof ALL>("SUBMITTED");
+  const [tab, setTab] = useState<ProductStatus | typeof ALL>("ALL");
   const [search, setSearch] = useState("");
   const [sellerId, setSellerId] = useState(ALL);
   const [categoryId, setCategoryId] = useState(ALL);
@@ -157,7 +157,7 @@ export default function ProductsListPage() {
             )}
           >
             {t.label}
-            {t.value === "SUBMITTED" ? ` · ${submittedCount}` : ""}
+            {/* {t.value === "SUBMITTED" ? ` · ${submittedCount}` : ""} */}
           </button>
         ))}
       </div>

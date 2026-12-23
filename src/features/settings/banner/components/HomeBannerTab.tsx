@@ -44,9 +44,7 @@ type BannerFormState = {
   subtitle: string;
   imageKey: string;
   previewUrl: string | null;
-  // url: string;
   productIds: string[];
-  // sellerId: string;
   sortOrder: string;
   ctaLabel: string;
   market: string;
@@ -61,9 +59,7 @@ const EMPTY_FORM: BannerFormState = {
   subtitle: "",
   imageKey: "",
   previewUrl: null,
-  // url: "",
   productIds: [],
-  // sellerId: "",
   sortOrder: "1",
   ctaLabel: "Shop now",
   market: "PK",
@@ -168,7 +164,8 @@ const resolvedBrandId = form.brandId;
   // 1. PROMOTIONAL mode: direct useProductsStore se products fetch karein
   useEffect(() => {
     if (!showEditor || form.mode !== "PROMOTIONAL") return;
-
+  const search = productSearch.trim();
+  if (!search) return; // nothing typed yet: don't load anything
     const timer = setTimeout(() => {
       fetchProducts(
         1,
@@ -189,6 +186,9 @@ const resolvedBrandId = form.brandId;
     clearBannerProducts();
     return;
   }
+
+    const search = productSearch.trim();
+  if (!search) return; // nothing typed yet: don't load anything
 
   const timer = setTimeout(() => {
     void fetchBannerProducts({
@@ -252,6 +252,8 @@ const resolvedBrandId = form.brandId;
   };
 
   const handleModeChange = (nextMode: BannerMode) => {
+
+    
     setProductSearch("");
     setForm((prev) => ({
       ...prev,
@@ -332,9 +334,7 @@ const resolvedBrandId = form.brandId;
       subtitle: item.subtitle ?? "",
       imageKey: item.imageKey || item.image || "",
       previewUrl: resolveMediaSrc(item.image || item.imageKey),
-      // url: item.link?.url || item.link?.path || "",
       productIds: selectedIds,
-      // sellerId: matchedSeller?.id ?? item.brandId ?? "",
       sortOrder: String(item.sortOrder ?? 1),
       ctaLabel: item.ctaLabel || (isBrandBanner ? "Shop all" : "Shop now"),
       market: "PK",
@@ -752,7 +752,7 @@ const handleToggleStatus = async (item: AdminBannerItem, nextChecked?: boolean) 
                 </div>
               </div>
 
-              {form.mode === "PROMOTIONAL" ? (
+           {form.mode === "PROMOTIONAL" ? (
                 <div className="grid gap-3 sm:grid-cols-3">
                   {/* <div className="sm:col-span-2">
                     <Label htmlFor="banner-url" className={labelClass}>

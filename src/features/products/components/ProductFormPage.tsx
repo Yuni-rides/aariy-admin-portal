@@ -42,6 +42,7 @@ import {
   defaultMetaTitle,
   newVariantId,
   productSlug,
+  minorToInput,
 } from "../products.helpers";
 import { SeoPreview } from "./SeoPreview";
 import { ProductAttributesCard } from "./ProductAttributesCard";
@@ -144,12 +145,17 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
       colour: v.color ?? "",
       sku: v.sku ?? "",
       barcode: v.barcode ?? "",
-      price: v.priceMinor ? String(v.priceMinor) : "",
-      compareAtPrice: v.compareAtMinor ? String(v.compareAtMinor) : "",
+
+
+
+      price: minorToInput(v.priceMinor),            // 145000 → "1450"
+compareAtPrice: minorToInput(v.compareAtMinor), // null → ""
       stock: v.stockOnHand != null ? String(v.stockOnHand) : "",
+      
     }));
 
     setForm({
+      showSizeChart:selectedCategory?.requiresSizeChart ??false,
       sellerId: p.sellerId,
       name: p.name,
       categoryId: p.category?.id ?? "",
@@ -169,6 +175,8 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
         (p as any).collectionIds ??
         (p as any).collections?.map((c: { id: string }) => c.id) ??
         [],   // ← yeh teen lines nayi
+
+        
     });
     setDirty(false);
   }, [currentProduct]);
@@ -202,6 +210,9 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
   }, [charts, form.productSizeChart]);
 
   const chosenChart = brandCharts.find((c) => c.id === form.sizeChartId);
+
+
+
 
   // ═══════════════════════════════════════════════════════════
   // 6. Category fields (they decide the attributes card and the variant columns)
@@ -312,12 +323,15 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
   // ═══════════════════════════════════════════════════════════
   // 9. Save, approve, reject
   // ═══════════════════════════════════════════════════════════
-  const checklist = getChecklist(form, groups);
+const selectedCategory = categories.find((c) => c.id === form.categoryId);
+const requiresSizeChart = Boolean(selectedCategory?.requiresSizeChart);
+const checklist = getChecklist(form, groups, requiresSizeChart);
   const readyToPublish = checklist.every((c) => c.done);
 
   const save = async (publish: boolean) => {
     const problems = validateForm(form, groups, publish);
     setErrors(problems);
+    console.log(Object.keys(problems),"PROMBLEMS")
     if (Object.keys(problems).length) {
       toast({
         variant: "destructive",
@@ -329,6 +343,8 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
 
     const dto = buildCreateProductDto(form, groups, brandId, publish);
         const updateDto = buildUpdateProductDto(form, groups, brandId);
+
+        console.log(isEdit ,'IS EDIT')
 
     const meta = { sellerName, categoryName: category?.name ?? currentProduct?.category?.name ?? "" };
     const res = isEdit ? await updateProduct(productId!, updateDto, meta) : await createProduct(dto, meta);
@@ -867,66 +883,68 @@ export default function ProductFormPage({ productId, mode = "edit" }: ProductFor
 />
 
           {/* ── Size chart ───────────────────────────────── */}
-          <FormCard id="h-sc" title="Size chart" description="Charts belong to the brand and are shared by its products. Needed to publish.">
-            <div className="flex flex-col gap-1.5">
-              <FieldLabel htmlFor="p-chart">Choose a chart</FieldLabel>
-              <Select value={form.sizeChartId} onValueChange={(v) => update("sizeChartId", v)} disabled={!form.sellerId}>
-                <SelectTrigger id="p-chart" className={selectClass} aria-invalid={!!errors.sizeChartId}>
-                  <SelectValue
-                    placeholder={!form.sellerId ? "Choose a seller first" : brandCharts.length ? "Choose a chart" : "No charts yet"}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {brandCharts.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name} ({c.unit === "CM" ? "cm" : "inch"})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError>{errors.sizeChartId}</FieldError>
-            </div>
+{category?.requiresSizeChart ? (
+  <FormCard id="h-sc" title="Size chart" description="Charts belong to the brand and are shared by its products. Needed to publish.">
+    <div className="flex flex-col gap-1.5">
+      <FieldLabel htmlFor="p-chart">Choose a chart</FieldLabel>
+      <Select value={form.sizeChartId} onValueChange={(v) => update("sizeChartId", v)} disabled={!form.sellerId}>
+        <SelectTrigger id="p-chart" className={selectClass} aria-invalid={!!errors.sizeChartId}>
+          <SelectValue
+            placeholder={!form.sellerId ? "Choose a seller first" : brandCharts.length ? "Choose a chart" : "No charts yet"}
+          />
+        </SelectTrigger>
+        <SelectContent>
+          {brandCharts.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.name} ({c.unit === "CM" ? "cm" : "inch"})
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldError>{errors.sizeChartId}</FieldError>
+    </div>
 
-            {/* Preview of the chosen chart */}
-            {chosenChart && chosenChart.columns?.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse rounded-lg bg-[#FBF8F6] text-[13px]">
-                  <thead>
-                    <tr>
-                      {chosenChart.columns.map((c) => (
-                        <th key={c} scope="col" className="whitespace-nowrap px-2.5 pb-1.5 pt-2.5 text-left text-xs font-semibold text-[#6B5E57]">
-                          {c}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {chosenChart.rows.map((r, i) => (
-                      <tr key={i}>
-                        {r.map((val, j) => (
-                          <td key={j} className={cn("px-2.5 py-1.5", i === chosenChart.rows.length - 1 && "pb-2.5")}>
-                            {val}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+    {/* Preview of the chosen chart */}
+    {chosenChart && chosenChart.columns?.length > 0 && (
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse rounded-lg bg-[#FBF8F6] text-[13px]">
+          <thead>
+            <tr>
+              {chosenChart.columns.map((c) => (
+                <th key={c} scope="col" className="whitespace-nowrap px-2.5 pb-1.5 pt-2.5 text-left text-xs font-semibold text-[#6B5E57]">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {chosenChart.rows.map((r, i) => (
+              <tr key={i}>
+                {r.map((val, j) => (
+                  <td key={j} className={cn("px-2.5 py-1.5", i === chosenChart.rows.length - 1 && "pb-2.5")}>
+                    {val}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
 
-            {!readOnly && (
-              <button
-                type="button"
-                disabled={!brandId}
-                title={!brandId ? "Choose a seller with a brand first" : undefined}
-                className={cn(ds.btn, ds.soft)}
-                onClick={() => setChartDialogOpen(true)}
-              >
-                + New size chart
-              </button>
-            )}
-          </FormCard>
+    {!readOnly && (
+      <button
+        type="button"
+        disabled={!brandId}
+        title={!brandId ? "Choose a seller with a brand first" : undefined}
+        className={cn(ds.btn, ds.soft)}
+        onClick={() => setChartDialogOpen(true)}
+      >
+        + New size chart
+      </button>
+    )}
+  </FormCard>
+) : null}
 
           {/* ── Checklist ────────────────────────────────── */}
           <FormCard id="h-check" title={readOnly ? "Review checklist" : "Before publishing"}>
