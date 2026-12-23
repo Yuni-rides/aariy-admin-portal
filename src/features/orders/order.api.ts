@@ -1,5 +1,5 @@
 import { http } from "@/shared/api/http";
-import { GetOrdersParams, OrdersListResponse } from "./orders.types";
+import { GetOrdersParams, OrderDetailResponse, OrdersListResponse } from "./orders.types";
 
 
 export const OrderApi = {
@@ -24,10 +24,10 @@ getOrders: async ({
   },
 
 
-  // getOrderDetail: async (orderNumber: string): Promise<OrderDetailResponse> => {
-  //   const res = await http.get<OrderDetailResponse>(
-  //     `/admin/orders/${encodeURIComponent(orderNumber)}`
-  //   );
-  //   return res.data;
-  // },
+  getOrderDetail: async (orderNumber: string): Promise<OrderDetailResponse> => {
+    const res = await http.get<OrderDetailResponse>(
+      `/admin/orders/${encodeURIComponent(orderNumber)}`
+    );
+    return res.data;
+  },
 }

@@ -10,9 +10,8 @@ export type { OrderStatus };
  * - refundsWaiting: null until the Refunds module exists
  */
 export type DashboardStats = {
-  ordersPendingConfirmation: number;
+  // ordersPendingConfirmation: number;
   sellersAwaitingApproval: number;
-  productsToModerate: number;
   refundsWaiting: number | null;
 };
 
@@ -36,7 +35,7 @@ export type AttentionItem = {
 
 export type DashboardData = {
   stats: DashboardStats;
-  recentOrders: RecentOrder[];
+  // recentOrders: RecentOrder[];
   attention: AttentionItem[];
 };
 

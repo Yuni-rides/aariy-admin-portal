@@ -19,11 +19,13 @@ export const productStatusToneMap: Record<ProductStatus, StatusTone> = {
 };
 
 export const PRODUCT_TABS: { value: ProductStatus | "ALL"; label: string }[] = [
-  { value: "SUBMITTED", label: "Submitted" },
+    { value: "ALL", label: "All" },
+
   { value: "APPROVED", label: "Approved" },
   { value: "REJECTED", label: "Rejected" },
   { value: "DRAFT", label: "Draft" },
-  { value: "ALL", label: "All" },
+    { value: "SUBMITTED", label: "Submitted" },
+
 ];
 
 type ProductPriceInput = {
@@ -134,3 +136,19 @@ export const toMinorOrNull = (
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num * 100);
 }; 
+
+
+//get function
+/** Paisa from the API → rupees as text, for an input box. 145000 or "145000" → "1450", null → "". */
+
+export const minorToInput = (m?: number | string | null) => {
+  if (m === null || m === undefined || m === "") return "";
+  const n = Number(m);
+  return Number.isFinite(n) ? String(n / 100) : "";
+};
+/** Paisa from the API → rupees as a number, for showing prices. 145000 → 1450. */
+export const fromMinor = (m?: number | string | null) => {
+  if (m === null || m === undefined || m === "") return undefined;
+  const n = Number(m);
+  return Number.isFinite(n) ? n / 100 : undefined;
+};

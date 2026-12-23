@@ -9,7 +9,7 @@
  *
  * The page imports these, so the page file only has to deal with the UI.
  */
-import type { CategoryField } from "@/features/categories/categories.types";
+import type { Category, CategoryField } from "@/features/categories/categories.types";
 import type { AttributeValue, ProductSizeChart, SaveProductDto } from "./products.types";
 import {
   MAX_DISPATCH_DAYS,
@@ -61,6 +61,9 @@ export type FormState = {
   metaTitle: string;
   metaDescription: string;
     collectionIds: string[];   // ← nayi
+
+      showSizeChart: boolean;
+
 };
 
 /** The category's fields, split into "details" (one value per product) and "variant" (one per row). */
@@ -113,7 +116,8 @@ export const EMPTY_FORM: FormState = {
   productSizeChart: EMPTY_SIZE_CHART,
   metaTitle: "",
   metaDescription: "",
-    collectionIds: []   // ← nayi
+    collectionIds: [] ,  // ← nayi
+    showSizeChart:false
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -177,10 +181,13 @@ export function hasMissingRequiredDetails(form: FormState, { detailFields, varia
 const priceOk = (v: FormVariant) => toNumber(v.price) > 0;
 
 /** The "Before publishing" list on the right side. */
-export function getChecklist(form: FormState, groups: FieldGroups) {
+export function getChecklist(form: FormState, groups: FieldGroups, showSizeChart: boolean) {
   return [
     { label: `${MIN_PUBLISH_IMAGES} or more photos`, done: form.images.length >= MIN_PUBLISH_IMAGES },
-    { label: "Size chart chosen", done: !!form.sizeChartId },
+    ...(showSizeChart
+      ? [{ label: "Size chart chosen", done: Boolean(form.sizeChartId) }]
+      : []),
+
     { label: "A price on every variant", done: form.variants.length > 0 && form.variants.every(priceOk) },
     { label: "Required details filled", done: !hasMissingRequiredDetails(form, groups) },
   ];
@@ -257,6 +264,10 @@ export function validateForm(form: FormState, groups: FieldGroups, publish: bool
   }
 
   if (form.images.length < MIN_PUBLISH_IMAGES) e.images = `Add at least ${MIN_PUBLISH_IMAGES} photos to publish`;
+
+
+
+  if(form.showSizeChart===true)
   if (!form.sizeChartId) e.sizeChartId = "Choose or create a size chart to publish";
 
   return e;

@@ -349,7 +349,8 @@ getProductById: async (id) => {
     },
 
     updateProduct: async (id, dto, meta) => {
-      const current = source().find((p) => p.id === id);
+   try {
+       const current = source().find((p) => p.id === id);
    const check = checkSeo(
   dto,
   source().filter((p) => p.id !== id),
@@ -372,6 +373,12 @@ getProductById: async (id) => {
 
       set({ saving: false });
       return { success: true, message: "Product updated" };
+   }  catch (e: any) {
+    const message =
+      e?.response?.data?.message ?? e?.message ?? "Failed to update product";
+    set({ saving: false, error: message });
+    return { success: false, message };
+  }
     },
 
   approveProduct: async (id: string) => {

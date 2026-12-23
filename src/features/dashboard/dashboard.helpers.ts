@@ -1,4 +1,3 @@
-export { orderStatusLabelMap, orderStatusToneMap } from "@/features/orders/orders.helpers";
 
 export const STAT_CARDS = [
   { key: "ordersPendingConfirmation", label: "Orders pending confirmation", href: "/orders" },

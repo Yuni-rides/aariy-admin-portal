@@ -18,12 +18,7 @@ import { SensitiveValue } from "@/components/SensitiveValue";
 import { toast } from "@/hooks/useToast";
 import { formatPKR, toMediaUrl } from "@/lib/format";
 import { useOrdersStore } from "@/features/orders/orders.store";
-import { ORDERS_MOCK } from "@/features/orders/orders.mock";
-import {
-  itemsSummary,
-  suborderStatusLabelMap,
-  suborderStatusToneMap,
-} from "@/features/orders/orders.helpers";
+
 import { useTiersStore } from "@/features/tiers/tiers.store";
 import { formatRate, resolveCommission } from "@/features/tiers/tiers.helpers";
 import { usePayoutsStore } from "@/features/payouts/payouts.store";
@@ -57,7 +52,7 @@ const formatDate = (iso: string) =>
 export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
   const { selectedSeller: seller, fetchSellerById, loading } = useSellersStore();
   // const { mockDataOrders, fetchMockOrders } = useOrdersStore();
-    const { allOrders, fetchOrders } = useOrdersStore();
+    // const { allOrders, fetchOrders } = useOrdersStore();
 
   const { commissionRules, fetchTiers } = useTiersStore();
   const { payouts, saving, fetchPayouts, recordTransfer } = usePayoutsStore();
@@ -72,7 +67,7 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
     // fetchTiers, fetchPayouts, fetchOrders
   ]);
 
-  const orders = allOrders.length ? allOrders : ORDERS_MOCK;
+  // const orders = allOrders.length ? allOrders : ORDERS_MOCK;
 
   const rateBps = useMemo(
     () =>
@@ -80,19 +75,19 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
       FALLBACK_RATE_BPS,
     [commissionRules, sellerId]
   );
-  const earnings = useMemo(
-    () => computeSellerEarnings(sellerId, orders, payouts, rateBps),
-    [sellerId, orders, payouts, rateBps]
-  );
-  const sellerOrders = useMemo(
-    () =>
-      orders.flatMap((o) =>
-        o.suborders
-          .filter((s) => s.sellerId === sellerId)
-          .map((s) => ({ order: o, parcel: s }))
-      ),
-    [orders, sellerId]
-  );
+  // const earnings = useMemo(
+  //   () => computeSellerEarnings(sellerId, orders, payouts, rateBps),
+  //   [sellerId, orders, payouts, rateBps]
+  // );
+  // const sellerOrders = useMemo(
+  //   () =>
+  //     orders.flatMap((o) =>
+  //       o.suborders
+  //         .filter((s) => s.sellerId === sellerId)
+  //         .map((s) => ({ order: o, parcel: s }))
+  //     ),
+  //   [orders, sellerId]
+  // );
   const history = payouts.filter((p) => p.sellerId === sellerId);
 
   if (!seller) {
@@ -115,7 +110,9 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
       seller.legalName.trim().toLowerCase();
   const target = `Seller ${seller.name}`;
   const canTransfer =
-    !!bank && earnings.balance > 0 && seller.status !== "SUSPENDED";
+    !!bank
+    //  && earnings.balance > 0 
+     && seller.status !== "SUSPENDED";
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -207,8 +204,8 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
                 title={
                   !bank
                     ? "No bank account on file"
-                    : earnings.balance <= 0
-                      ? "Nothing owed right now"
+                    // : earnings.balance <= 0
+                    //   ? "Nothing owed right now"
                       : undefined
                 }
                 className="min-h-11 cursor-pointer rounded-[10px]"
@@ -219,15 +216,15 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { label: "Delivered sales", value: earnings.gross },
+                { label: "Delivered sales", value: 20 },
                 {
                   label: `Commission (${formatRate(rateBps)})`,
-                  value: -earnings.commission,
+                  value:-0
                 },
-                { label: "Paid so far", value: earnings.paid },
+                { label: "Paid so far", value:0},
                 {
                   label: "To transfer now",
-                  value: earnings.balance,
+                  value: 0,
                   strong: true,
                 },
               ].map((t) => (
@@ -255,14 +252,14 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
               ))}
             </div>
             <p className="text-[13px] text-muted-foreground">
-              {formatPKR(earnings.inProgress)} more is in parcels not delivered
+              {formatPKR(0)} more is in parcels not delivered
               yet; it becomes payable on delivery. Withholding tax is not
               deducted here yet.
             </p>
           </Card>
 
           {/* Orders */}
-          <Card className="rounded-2xl p-[18px] shadow-none">
+          {/* <Card className="rounded-2xl p-[18px] shadow-none">
             <h2 className="mb-3 text-[15px] font-semibold">
               Orders ({sellerOrders.length})
             </h2>
@@ -324,7 +321,7 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
                 Showing the latest 15 of {sellerOrders.length}.
               </p>
             )}
-          </Card>
+          </Card> */}
 
           {/* Payout history */}
           <Card className="rounded-2xl p-[18px] shadow-none">
@@ -494,14 +491,14 @@ href={`${env.NEXT_PUBLIC_MEDIA_BASE_URL}${doc.url}`}                        targ
           open={transferOpen}
           sellerName={seller.name}
           bank={bank}
-          balance={earnings.balance}
+          balance={0}
           saving={saving}
           onClose={() => setTransferOpen(false)}
           onSubmit={async (dto) => {
             const res = await recordTransfer(
               { sellerId: seller.id, ...dto },
               {
-                balance: earnings.balance,
+                balance:10,
                 ibanLast4: ibanLast4(bank.iban),
                 sellerName: seller.name,
               }

@@ -23,6 +23,8 @@ import {
   // orderStatusToneMap,
   // parcelSummary,
 } from "../orders.helpers";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { OrderDetail } from "./OrderDetail";
 // import { OrderDetail } from "./OrderDetail";
 
 const PAGE_SIZE = 10;
@@ -34,9 +36,9 @@ export default function OrdersPage() {
     total,
     limit,
     loading,
-  
-    fetchOrders,
 
+    fetchOrders,
+orderDetail, detailLoading, detailError, fetchOrderDetail, clearOrderDetail
   } = useOrdersStore();
 
   // Deep link from the dashboard: /orders?order=ARY-1042 opens that order.
@@ -64,7 +66,15 @@ export default function OrdersPage() {
     }
   }, [orders, selectedOrderNumber]);
 
-  // const selected = orders.find((o) => o.orderNumber === selectedOrderNumber);
+  const selected = orders.find((o) => o.orderNumber === selectedOrderNumber);
+
+
+
+  useEffect(() => {
+  if (!selectedOrderNumber) return;
+  fetchOrderDetail(selectedOrderNumber);
+  return () => clearOrderDetail();
+}, [selectedOrderNumber, fetchOrderDetail, clearOrderDetail]);
 
 
 
@@ -173,7 +183,8 @@ export default function OrdersPage() {
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold">{o.orderNumber}</p>
                         <p className="truncate text-[13px] text-muted-foreground">
-                          {o.paymentMethod} · {formatPKR(o.subtotal)}
+                          {o.paymentMethod} · 
+                          {/* {formatPKR(o.presentmentCurrency)} */}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                         {formatOrderTime(o.placedAt)}
@@ -189,23 +200,22 @@ export default function OrdersPage() {
           <Pagination page={page} total={total} limit={limit} onPageChange={setPage} />
         </Card>
 
-        {/* Detail */}
-        {/* {selected ? (
-          <OrderDetail
-            ref={callLogRef}
-            order={selected}
-            saving={saving}
-            onLogCall={async (outcome, note) => notify(await logCall(selected.id, outcome, note))}
-            onCancelOrder={async (reason) => notify(await cancelOrder(selected.id, reason))}
-            onCancelSuborder={async (suborderId, reason) =>
-              notify(await cancelSuborder(selected.id, suborderId, reason))
-            }
-          />
-        ) : (
-          <Card className="rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-none">
-            Select an order to see its parcels and call log.
-          </Card>
-        )} */}
+{detailLoading ? (
+  <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
+    <Skeleton className="h-6 w-1/3" />
+    <Skeleton className="h-24 w-full" />
+  </Card>
+) : detailError ? (
+  <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">
+    {detailError}
+  </Card>
+) : orderDetail ? (
+  <OrderDetail order={orderDetail} />
+) : (
+  <Card className="rounded-2xl p-8 text-center text-sm text-muted-foreground shadow-none">
+    Select an order to see its parcels and activity.
+  </Card>
+)}
       </div>
     </div>
   );
