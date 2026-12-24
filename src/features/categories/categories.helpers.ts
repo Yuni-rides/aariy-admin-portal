@@ -184,3 +184,32 @@ export const removeCategoryRecursive = (items: Category[], id: string): Category
   if (target?.children?.length) return true;
   return fallbackHasChildren(items, id);
 };
+
+
+
+
+type CategoryLike = {
+  id: string;
+  name: string;
+  children?: ReadonlyArray<CategoryLike> | null;
+};
+
+export const flattenCategories = (
+  nodes?: ReadonlyArray<CategoryLike> | null,
+  parentPath = "",
+): { value: string; label: string }[] => {
+  if (!nodes?.length) return [];
+
+  const result: { value: string; label: string }[] = [];
+
+  for (const node of nodes) {
+    const label = parentPath ? `${parentPath} / ${node.name}` : node.name;
+    result.push({ value: node.id, label });
+
+    if (node.children?.length) {
+      result.push(...flattenCategories(node.children, label));
+    }
+  }
+
+  return result;
+};
