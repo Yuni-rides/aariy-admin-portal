@@ -39,7 +39,10 @@ export function FilterSelect({
         <SelectTrigger className="h-11 cursor-pointer rounded-[10px] bg-white">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+        position="popper"
+          className="max-h-72 overflow-y-auto"
+        >
           {options.map((opt) => (
             <SelectItem key={opt.value} value={opt.value}>
               {opt.label}

@@ -14,7 +14,7 @@ import { downloadCsv } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSellersStore } from "@/features/sellers/sellers.store";
 import { useCategoriesStore } from "@/features/categories/categories.store";
-import { getLeafCategories } from "@/features/categories/categories.helpers";
+import { flattenCategories, getLeafCategories } from "@/features/categories/categories.helpers";
 import { useProductsStore } from "../products.store";
 import { Product, ProductStatus } from "../products.types";
 import {
@@ -44,7 +44,7 @@ export default function ProductsListPage() {
 
   useEffect(()=>{
     fetchSellers(),
-    fetchCategories
+    fetchCategories()
   },[])
 
   useEffect(() => {
@@ -58,6 +58,8 @@ export default function ProductsListPage() {
 
   useEffect(() => {
     const t = setTimeout(() => {
+
+      console.log('categoryID',categoryId)
       fetchProducts(
         page,
         PAGE_SIZE,
@@ -87,16 +89,13 @@ export default function ProductsListPage() {
     [allSellers],
   );
 
-  const categoryOptions = useMemo(
-    () => [
-      { value: ALL, label: "All" },
-      ...getLeafCategories(categories).map((c) => ({
-        value: c.id,
-        label: c.name,
-      })),
-    ],
-    [categories],
-  );
+const categoryOptions = useMemo(
+  () => [
+    { value: ALL, label: "All" },
+    ...flattenCategories(categories),
+  ],
+  [categories],
+);
 
   const handleExport = () => {
     downloadCsv(
@@ -125,6 +124,7 @@ export default function ProductsListPage() {
   };
 
   return (
+
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Products</h1>

@@ -12,7 +12,7 @@ export const VIEW_TO_STATUS: Record<UserView, UserStatus | undefined> = {
 
 export const mapUser = (u: ApiUser): PlatformUser => ({
   id: u.id,
-  name: u.name?.trim() || "Unnamed user",
+  name: u.name?.trim() || "Aariee user",
   email: u.email,
   mobile: u.phone,
   type: u.type,

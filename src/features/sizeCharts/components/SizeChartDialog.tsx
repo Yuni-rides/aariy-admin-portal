@@ -113,7 +113,7 @@ export function SizeChartDialog({ open, brandId, brandName, saving, onClose, onS
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="CM">CM</SelectItem>
-                <SelectItem value="INCH">INCH</SelectItem>
+                <SelectItem value="IN">INCH</SelectItem>
               </SelectContent>
             </Select>
           </div>

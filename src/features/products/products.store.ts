@@ -186,15 +186,13 @@ export const useProductsStore = create<ProductsStore>((set, get) => {
     counts: EMPTY_COUNTS,
     product: null,
 
-    //   collections: [],
-    //   collectionLoading:false,
-    //       collectionError : null,
-    // collectionTotal:0,
 
 
     fetchProducts: async (page = 1, limit = DEFAULT_LIMIT, filter, search) => {
       lastFilter = filter;
       lastSearch = search;
+
+
       set({ loading: true, error: null });
       try {
         const res = await ProductApi.getProducts(page, limit, filter, search);
