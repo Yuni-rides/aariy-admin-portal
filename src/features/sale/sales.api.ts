@@ -18,10 +18,10 @@ type SellerRow = { name: string; brands?: { id: string; name: string; logoUrl?: 
 type ProductRow = { id: string; name: string; brand?: string; images?: (string | null)[] };
 
 export const SalesApi = {
-  getSales: async ({ page = 1, limit = 10, search, state }: SalesQuery = {}): Promise<GetSalesResponse> => {
+  getSales: async ({ page = 1, limit = 10, search, state, type }: SalesQuery = {}): Promise<GetSalesResponse> => {
     const term = search?.trim();
     const res = await http.get<GetSalesResponse>("/admin/sales", {
-      params: { page, limit, ...(state ? { state } : {}), ...(term ? { search: term } : {}) },
+      params: { page, limit, ...(state ? { state } : {}), ...(type ? { type } : {}), ...(term ? { search: term } : {}) },
     });
     return res.data;
   },

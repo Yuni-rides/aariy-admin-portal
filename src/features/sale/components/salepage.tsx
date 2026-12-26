@@ -14,9 +14,17 @@ import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/features/auth/useAccess";
 import { ds } from "@/features/products/components/ProductFormParts";
-import { coversText, formatDateTime, SALES_TABS, saleStateMap, SaleTab } from "../sales.helper";
+import {
+  coversText,
+  formatDateTime,
+  SALE_TYPES,
+  SALES_TABS,
+  saleStateMap,
+  SaleTab,
+  vendorsText,
+} from "../sales.helper";
 import { useSalesStore } from "../sales.store";
-import { CreateSaleDto, Sale } from "../sales.types";
+import { CreateSaleDto, Sale, SaleType } from "../sales.types";
 import { SaleFormDialog } from "./SaleDialog";
 
 const LIMIT = 10;
@@ -31,6 +39,7 @@ export default function SaleListPage() {
   const canManage = can("products.edit") || can("products.create");
   const { sales, total, loading, saving, error, fetchSales, createSale, updateSale, deleteSale } = useSalesStore();
   const [tab, setTab] = useState<SaleTab>("ALL");
+  const [type, setType] = useState<SaleType>("AARIY");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<FormState>(null);
@@ -38,11 +47,11 @@ export default function SaleListPage() {
 
   useEffect(() => {
     const timer = setTimeout(
-      () => fetchSales({ page, limit: LIMIT, search, state: tab === "ALL" ? undefined : tab }),
+      () => fetchSales({ page, limit: LIMIT, search, type, state: tab === "ALL" ? undefined : tab }),
       SEARCH_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [page, tab, search, fetchSales]);
+  }, [page, tab, type, search, fetchSales]);
 
   // The last row of a page was deleted or left this tab: go back to the last page that has rows.
   useEffect(() => {
@@ -77,7 +86,7 @@ export default function SaleListPage() {
         <div>
           <h1 className="text-2xl font-semibold">Sales</h1>
           <p className="text-[13px] text-muted-foreground">
-            Percent off for a time. The storefront and checkout use the sale price by themselves.
+            A new sale goes to every vendor by notification and email. It covers the vendors who apply.
           </p>
         </div>
         {canManage && (
@@ -85,6 +94,24 @@ export default function SaleListPage() {
             <Plus className="h-4 w-4" /> Add sale
           </button>
         )}
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Whose sales">
+        {SALE_TYPES.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={type === t.value}
+            onClick={() => {
+              setType(t.value);
+              setPage(1);
+            }}
+            className={cn(ds.btn, type === t.value ? ds.primary : ds.ghost)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div>
@@ -158,7 +185,10 @@ export default function SaleListPage() {
                     <tr key={sale.id} className="border-b border-[#EADFD8] last:border-b-0">
                       <td className="px-1.5 py-3 font-semibold">{sale.name}</td>
                       <td className="px-1.5 py-3 tabular-nums">{sale.discountPercent}%</td>
-                      <td className="px-1.5 py-3">{coversText(sale)}</td>
+                      <td className="px-1.5 py-3">
+                        <span className="block">{coversText(sale)}</span>
+                        <span className="block text-[#6B5E57]">{vendorsText(sale)}</span>
+                      </td>
                       <td className="whitespace-nowrap px-1.5 py-3">
                         <span className="block">{formatDateTime(sale.startsAt)}</span>
                         <span className="block text-[#6B5E57]">to {formatDateTime(sale.endsAt)}</span>
@@ -177,15 +207,17 @@ export default function SaleListPage() {
                       <td className="px-1.5 py-3">
                         {canManage && (
                           <div className="flex justify-end gap-0.5">
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="min-h-10 cursor-pointer rounded-[10px]"
-                              aria-label={`Edit ${sale.name}`}
-                              onClick={() => setForm({ saleId: sale.id })}
-                            >
-                              Edit
-                            </Button>
+                            {!sale.seller && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="min-h-10 cursor-pointer rounded-[10px]"
+                                aria-label={`Edit ${sale.name}`}
+                                onClick={() => setForm({ saleId: sale.id })}
+                              >
+                                Edit
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="ghost"

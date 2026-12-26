@@ -9,7 +9,7 @@ import { resolveMediaSrc } from "@/features/settings/settings.helpers";
 import { apiErrorMessage } from "@/shared/helpers/apiError";
 import { mediaApi } from "@/shared/api/media.api";
 import { SalesApi, salePickers } from "../sales.api";
-import { MAX_DISCOUNT, MIN_DISCOUNT, toDateTimeLocal } from "../sales.helper";
+import { formatDateTime, MAX_DISCOUNT, MIN_DISCOUNT, toDateTimeLocal } from "../sales.helper";
 import { CreateSaleDto, PickItem, SaleAppliesTo, SaleDetail } from "../sales.types";
 import { SalePicker } from "./SalePicker";
 
@@ -114,6 +114,7 @@ function SaleFormBody({ saleId, saving, onClose, onSave }: Omit<SaleFormDialogPr
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<SaleForm>(EMPTY);
   const [original, setOriginal] = useState<SaleForm | null>(null);
+  const [vendors, setVendors] = useState<SaleDetail["vendors"]>([]);
   const [loading, setLoading] = useState(!!saleId);
   const [loadFailed, setLoadFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -129,6 +130,7 @@ function SaleFormBody({ saleId, saving, onClose, onSave }: Omit<SaleFormDialogPr
         if (!res.data) throw new Error(res.message);
         setForm(toForm(res.data));
         setOriginal(toForm(res.data));
+        setVendors(res.data.vendors);
       })
       .catch((err) => {
         if (!current) return;
@@ -354,6 +356,27 @@ function SaleFormBody({ saleId, saving, onClose, onSave }: Omit<SaleFormDialogPr
               />
               {errors.picked && <p role="alert" className={ds.error}>{errors.picked}</p>}
             </>
+          )}
+
+          {saleId && (
+            <div className="flex flex-col gap-1.5">
+              <span className={ds.label}>Vendors who joined ({vendors.length})</span>
+              {vendors.length === 0 ? (
+                <p className="m-0 text-[13px] text-[#6B5E57]">No vendor has applied yet, so nothing is on sale.</p>
+              ) : (
+                <ul className="m-0 max-h-40 list-none overflow-y-auto rounded-lg border border-[#EADFD8] p-0">
+                  {vendors.map((v) => (
+                    <li
+                      key={v.id}
+                      className="flex justify-between gap-3 border-b border-[#F3ECE7] px-3 py-2 text-sm last:border-b-0"
+                    >
+                      <span className="truncate font-medium">{v.name}</span>
+                      <span className="whitespace-nowrap text-[#6B5E57]">{formatDateTime(v.joinedAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
 
           <div className="mt-2 flex justify-end gap-2.5">

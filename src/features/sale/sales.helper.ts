@@ -1,5 +1,5 @@
 import { StatusTone } from "@/components/ui/StatusBadge";
-import { Sale, SaleState } from "./sales.types";
+import { Sale, SaleState, SaleType } from "./sales.types";
 
 export type SaleTab = SaleState | "ALL";
 
@@ -22,12 +22,26 @@ export const SALES_TABS: { value: SaleTab; label: string }[] = [
   { value: "OFF", label: "Off" },
 ];
 
+export const SALE_TYPES: { value: SaleType; label: string }[] = [
+  { value: "AARIY", label: "Aariy sales" },
+  { value: "VENDOR", label: "Vendors' own sales" },
+];
+
+/** "3 vendors joined"; for a vendor's own sale, the vendor's name. */
+export const vendorsText = (s: Sale) => {
+  if (s.seller) return s.seller.name;
+  if (!s.vendorsJoined) return "No vendor yet";
+  return `${s.vendorsJoined} ${s.vendorsJoined === 1 ? "vendor" : "vendors"} joined`;
+};
+
 const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
 /** "Everything" or "2 brands, 1 category". */
 export const coversText = (s: Sale) =>
   s.appliesTo === "ALL"
-    ? "Everything"
+    ? s.seller
+      ? "All their products"
+      : "Everything"
     : [
         ...count(s.brandIds.length, "brand", "brands"),
         ...count(s.categoryIds.length, "category", "categories"),
