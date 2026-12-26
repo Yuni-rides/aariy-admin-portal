@@ -21,7 +21,7 @@ import { SaleFormDialog } from "./SaleDialog";
 
 const LIMIT = 10;
 const SEARCH_DELAY_MS = 250;
-const COLUMNS = ["Name", "Discount", "Covers", "Starts", "Ends", "Status", "On", ""];
+const COLUMNS = ["Name", "Discount", "Covers", "Runs", "Status", "On", ""];
 
 /** null = closed; `saleId` null = a new sale. */
 type FormState = { saleId: string | null } | null;
@@ -124,7 +124,7 @@ export default function SaleListPage() {
         ))}
       </div>
 
-      <Card className="rounded-2xl border-[#EADFD8] px-6 pb-5 pt-4 shadow-none">
+      <Card className="rounded-2xl border-[#EADFD8] px-4 pb-5 pt-4 shadow-none">
         {error ? (
           <div role="alert" className="flex flex-col items-center gap-3 py-8 text-sm">
             {error}
@@ -134,11 +134,11 @@ export default function SaleListPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-[#EADFD8] text-[#6B5E57]">
                   {COLUMNS.map((c) => (
-                    <th key={c} scope="col" className="px-2.5 py-3 font-medium">
+                    <th key={c} scope="col" className="px-1.5 py-3 font-medium">
                       {c || <span className="sr-only">Actions</span>}
                     </th>
                   ))}
@@ -156,15 +156,17 @@ export default function SaleListPage() {
                   const state = saleStateMap[sale.state];
                   return (
                     <tr key={sale.id} className="border-b border-[#EADFD8] last:border-b-0">
-                      <td className="px-2.5 py-3 font-semibold">{sale.name}</td>
-                      <td className="px-2.5 py-3 tabular-nums">{sale.discountPercent}%</td>
-                      <td className="px-2.5 py-3">{coversText(sale)}</td>
-                      <td className="whitespace-nowrap px-2.5 py-3">{formatDateTime(sale.startsAt)}</td>
-                      <td className="whitespace-nowrap px-2.5 py-3">{formatDateTime(sale.endsAt)}</td>
-                      <td className="px-2.5 py-3">
+                      <td className="px-1.5 py-3 font-semibold">{sale.name}</td>
+                      <td className="px-1.5 py-3 tabular-nums">{sale.discountPercent}%</td>
+                      <td className="px-1.5 py-3">{coversText(sale)}</td>
+                      <td className="whitespace-nowrap px-1.5 py-3">
+                        <span className="block">{formatDateTime(sale.startsAt)}</span>
+                        <span className="block text-[#6B5E57]">to {formatDateTime(sale.endsAt)}</span>
+                      </td>
+                      <td className="px-1.5 py-3">
                         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                       </td>
-                      <td className="px-2.5 py-3">
+                      <td className="px-1.5 py-3">
                         <Switch
                           aria-label={`${sale.name} on`}
                           checked={sale.isActive}
@@ -172,9 +174,9 @@ export default function SaleListPage() {
                           onCheckedChange={(on) => toggle(sale, on)}
                         />
                       </td>
-                      <td className="px-2.5 py-3">
+                      <td className="px-1.5 py-3">
                         {canManage && (
-                          <div className="flex justify-end gap-2">
+                          <div className="flex justify-end gap-0.5">
                             <Button
                               size="sm"
                               variant="secondary"
