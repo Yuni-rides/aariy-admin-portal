@@ -22,7 +22,6 @@ import {
   productStatusLabelMap,
   productStatusToneMap,
 } from "../products.helpers";
-import { SELLERS_MOCK } from "@/features/dashboard/dashboard.mock";
 
 const ALL = "ALL";
 const PAGE_SIZE = 10;
@@ -34,7 +33,7 @@ export default function ProductsListPage() {
   const { products, counts, total, limit, loading, fetchProducts } =
     useProductsStore();
   const { categories, fetchCategories } = useCategoriesStore();
-  const { sellers: storeSellers, fetchSellers } = useSellersStore();
+  const { sellers: allSellers, fetchSellers } = useSellersStore();
 
   const [tab, setTab] = useState<ProductStatus | typeof ALL>("ALL");
   const [search, setSearch] = useState("");
@@ -50,11 +49,6 @@ export default function ProductsListPage() {
   useEffect(() => {
     setPage(1);
   }, [tab, search, sellerId, categoryId]);
-
-  const allSellers = useMemo(
-    () => (storeSellers.length ? storeSellers : SELLERS_MOCK),
-    [storeSellers],
-  );
 
   useEffect(() => {
     const t = setTimeout(() => {

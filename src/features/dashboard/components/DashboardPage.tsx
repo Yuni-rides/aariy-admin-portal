@@ -7,45 +7,45 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/Table";
-import { downloadCsv, formatPKR } from "@/lib/format";
+import { downloadCsv } from "@/lib/format";
+import { useAccess } from "@/features/auth/useAccess";
+import { ATTENTION_ITEMS, STAT_CARDS } from "../dashboard.helpers";
 import { useDashboardStore } from "../dashboard.store";
-import {
-  STAT_CARDS,
-
-} from "../dashboard.helpers";
+import type { DashboardItem } from "../dashboard.types";
 
 export default function DashboardPage() {
-  const { data, loading, error, fetchDashboard } = useDashboardStore();
+  const { data, error, fetchDashboard } = useDashboardStore();
+  const can = useAccess();
 
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
 
-  const handleExport = () => {
+  const linkOf = (item: DashboardItem) => (item.href && item.access && can(item.access) ? item.href : null);
 
- 
+  const handleExport = () => {
+    if (!data) return;
+    downloadCsv(
+      `aariy-dashboard-${new Date().toLocaleDateString("en-CA")}.csv`,
+      ["Item", "Count"],
+      [...STAT_CARDS, ...ATTENTION_ITEMS].map((i) => [i.label, data[i.key]]),
+    );
   };
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <Button
-          variant="secondary"
-          className="min-h-11 cursor-pointer rounded-[10px]"
-          onClick={handleExport}
-          disabled={!data}
-        >
-          <Download /> Export report
-        </Button>
+        {can("dashboard.export") && (
+          <Button
+            variant="secondary"
+            className="min-h-11 cursor-pointer rounded-[10px]"
+            onClick={handleExport}
+            disabled={!data}
+          >
+            <Download /> Export report
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -54,27 +54,23 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {STAT_CARDS.map((stat) => {
-          const value = 5;
+          const href = linkOf(stat);
           const card = (
             <Card className="h-full rounded-2xl p-[18px] shadow-none">
               <div className="text-[13px] text-muted-foreground">{stat.label}</div>
-              {loading || !data ? (
-                <Skeleton className="mt-2 h-8 w-16" />
-              ) : value == null ? (
-                <>
-                  <div className="text-[28px] font-semibold text-muted-foreground">—</div>
-                  <p className="text-xs text-muted-foreground">Refunds page not built yet</p>
-                </>
+              {data ? (
+                <div className="text-[28px] font-semibold">{data[stat.key]}</div>
+              ) : error ? (
+                <div className="text-[28px] font-semibold text-muted-foreground">—</div>
               ) : (
-                <div className="text-[28px] font-semibold">{value}</div>
+                <Skeleton className="mt-2 h-8 w-16" />
               )}
             </Card>
           );
-          return stat.href ? (
-            <Link key={stat.key} href={stat.href} className="rounded-2xl hover:ring-1 hover:ring-primary/30">
+          return href ? (
+            <Link key={stat.key} href={href} className="rounded-2xl hover:ring-1 hover:ring-primary/30">
               {card}
             </Link>
           ) : (
@@ -83,38 +79,27 @@ export default function DashboardPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Recent orders */}
-      
-
-        {/* Needs attention */}
-        <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
-          <h2 className="text-[15px] font-semibold">Needs attention</h2>
-          {loading || !data
-            ? Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-6 w-full" />
-              ))
-            : data.attention.map((item) => {
-                const row = (
-                  <div className="flex items-center justify-between gap-3 rounded-lg py-1 text-sm">
-                    <span>{item.label}</span>
-                    <StatusBadge tone={item.tone}>{item.value}</StatusBadge>
-                  </div>
-                );
-                return item.href ? (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    className="hover:text-primary"
-                  >
-                    {row}
-                  </Link>
-                ) : (
-                  <div key={item.key}>{row}</div>
-                );
-              })}
-        </Card>
-      </div>
+      <Card className="flex max-w-xl flex-col gap-3 rounded-2xl p-[18px] shadow-none">
+        <h2 className="text-[15px] font-semibold">Needs attention</h2>
+        {!data
+          ? !error && ATTENTION_ITEMS.map((i) => <Skeleton key={i.key} className="h-6 w-full" />)
+          : ATTENTION_ITEMS.map((item) => {
+              const href = linkOf(item);
+              const row = (
+                <div className="flex items-center justify-between gap-3 rounded-lg py-1 text-sm">
+                  <span>{item.label}</span>
+                  <StatusBadge tone={data[item.key] ? "warning" : "neutral"}>{data[item.key]}</StatusBadge>
+                </div>
+              );
+              return href ? (
+                <Link key={item.key} href={href} className="hover:text-primary">
+                  {row}
+                </Link>
+              ) : (
+                <div key={item.key}>{row}</div>
+              );
+            })}
+      </Card>
     </div>
   );
 }

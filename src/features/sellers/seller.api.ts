@@ -142,21 +142,13 @@ getSellerById: async (
 
     // 2. Identifiers array se CNIC aur NTN nikalna
     const identifiers: any[] = Array.isArray(d.identifiers) ? d.identifiers : [];
-    const cnicEntry = identifiers.find(
-      (i) => i.type === "CNIC" || i.type === "SSN" || i.kind === "CNIC"
-    );
-    const ntnEntry = identifiers.find(
-      (i) => i.type === "NTN" || i.kind === "NTN"
-    );
+    const latestOf = (rows: any[]) =>
+      rows.find((r) => r.status === "PENDING") ?? rows.find((r) => r.status === "VERIFIED") ?? rows[0] ?? null;
+    const cnicEntry = latestOf(identifiers.filter((i) => i.kind === "NATIONAL_ID"));
+    const ntnEntry = latestOf(identifiers.filter((i) => i.kind === "TAX_ID"));
 
-    // 3. BankAccounts array se primary ya pehla bank account nikalna
-    const bankList: any[] = Array.isArray(d.bankAccounts)
-      ? d.bankAccounts
-      : d.bankAccount
-        ? [d.bankAccount]
-        : [];
-    const primaryBank =
-      bankList.find((b) => b.isPrimary || b.isDefault) ?? bankList[0] ?? null;
+    // 3. Bank account: the one waiting for a check first, else the verified one
+    const primaryBank = latestOf(Array.isArray(d.bankAccounts) ? d.bankAccounts : []);
 
     // 4. Address build karna
     const formattedAddress =
@@ -183,8 +175,9 @@ getSellerById: async (
       contactEmail: d.contactEmail ?? d.owner?.email ?? "",
       contactPhone: d.contactPhone ?? d.owner?.phone ?? "",
       idNumber:
-        cnicEntry?.value ?? cnicEntry?.number ?? d.owner?.cnic ?? d.cnic ?? "",
-      ntnNumber: ntnEntry?.value ?? ntnEntry?.number ?? d.ntn ?? "",
+        cnicEntry ? `•••• ${cnicEntry.last4}` : "",
+      ntnNumber: ntnEntry ? `•••• ${ntnEntry.last4}` : "",
+      ntn: ntnEntry ? { id: ntnEntry.id, last4: ntnEntry.last4, status: ntnEntry.status } : null,
       productCount: Number(d.productCount ?? d._count?.products ?? 0),
       tier: d.tier ?? "STANDARD",
       status: d.status,
@@ -204,9 +197,11 @@ getSellerById: async (
         null,
       bankAccount: primaryBank
         ? {
-            bankName: primaryBank.bankName ?? primaryBank.bank?.name ?? "",
+            id: primaryBank.id,
+            status: primaryBank.status,
+            bankName: primaryBank.bankName ?? "",
             accountTitle: primaryBank.accountTitle ?? "",
-            iban: primaryBank.iban ?? primaryBank.accountNumber ?? "",
+            last4: primaryBank.last4 ?? "",
           }
         : null,
       documents: Array.isArray(d.documents)
@@ -238,6 +233,15 @@ getSellerById: async (
 
 
   
+
+/** Staff checked the NTN or bank proof. Payouts open once both are verified. */
+  verifyNtn: async (id: string): Promise<void> => {
+    await http.post(`/admin/seller-identifiers/${id}/review`, { status: "VERIFIED" });
+  },
+
+  verifyBank: async (id: string): Promise<void> => {
+    await http.post(`/admin/seller-bank-accounts/${id}/review`, { status: "VERIFIED" });
+  },
 
 reviewSeller: async (
     id: string,

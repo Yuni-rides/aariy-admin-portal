@@ -1,46 +1,22 @@
-import type { OrderStatus } from "@/features/orders/orders.types";
-
-export type { OrderStatus };
-
-/**
- * Each count uses exactly the filter of the matching list page, so the numbers agree:
- * - ordersPendingConfirmation: Orders → "Pending confirmation" tab
- * - sellersAwaitingApproval: Sellers with status KYB pending
- * - productsToModerate: Products → "Submitted" tab
- * - refundsWaiting: null until the Refunds module exists
- */
-export type DashboardStats = {
-  // ordersPendingConfirmation: number;
-  sellersAwaitingApproval: number;
-  refundsWaiting: number | null;
+/** GET /admin/dashboard. Each count uses the same filter as its list page. */
+export type DashboardCounts = {
+  ordersToConfirm: number;
+  sellersToReview: number;
+  productsToReview: number;
+  refundsToApprove: number;
+  lateDispatch: number;
+  returnsToDecide: number;
+  brandChangesToReview: number;
+  approvalsWaiting: number;
+  planPaymentsDue: number;
+  vendorsToPay: number;
 };
 
-export type RecentOrder = {
-  id: string;
-  orderNumber: string;
-  sellerCount: number;
-  totalCod: number;
-  status: OrderStatus;
-  createdAt: string;
-};
-
-export type AttentionItem = {
-  key: string;
+export type DashboardItem = {
+  key: keyof DashboardCounts;
   label: string;
-  /** Count, or a text label such as "Month end". */
-  value: number | string;
-  tone: "warning" | "info";
+  /** The page that shows them, when there is one. */
   href?: string;
-};
-
-export type DashboardData = {
-  stats: DashboardStats;
-  // recentOrders: RecentOrder[];
-  attention: AttentionItem[];
-};
-
-export type GetDashboardResponse = {
-  status: boolean;
-  message: string;
-  data?: DashboardData;
+  /** Access needed to open that page. */
+  access?: string;
 };

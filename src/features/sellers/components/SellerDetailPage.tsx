@@ -1,35 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, Banknote, ExternalLink } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/Table";
-import { SensitiveValue } from "@/components/SensitiveValue";
+import { StatusBadge, type StatusTone } from "@/components/ui/StatusBadge";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
-import { formatPKR, toMediaUrl } from "@/lib/format";
-import { useOrdersStore } from "@/features/orders/orders.store";
-
+import { toMediaUrl } from "@/lib/format";
+import { apiErrorMessage } from "@/shared/helpers/apiError";
 import { useAccess } from "@/features/auth/useAccess";
-import { useTiersStore } from "@/features/tiers/tiers.store";
-import { formatRate, resolveCommission } from "@/features/tiers/tiers.helpers";
-import { usePayoutsStore } from "@/features/payouts/payouts.store";
-import {
-  computeSellerEarnings,
-  ibanLast4,
-} from "@/features/payouts/payouts.helpers";
-import { RecordTransferDialog } from "@/features/payouts/components/RecordTransferDialog";
+import { SellerPayouts } from "@/features/payouts/components/SellerPayouts";
 import { brandUrl } from "@/features/settings/settings.helpers";
 import { useSellersStore } from "../sellers.store";
+import { sellersApi } from "../seller.api";
 import {
   getDocumentLabel,
   kybDocumentStatusLabelMap,
@@ -39,9 +24,7 @@ import {
   sellerTierLabelMap,
 } from "../sellers.helpers";
 import { env } from "@/core/env/env";
-
-/** Used only if no commission rule is live (shouldn't happen once tiers are set up). */
-const FALLBACK_RATE_BPS = 1500;
+import type { VerificationStatus } from "../sellers.types";
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-PK", {
@@ -52,45 +35,14 @@ const formatDate = (iso: string) =>
 
 export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
   const { selectedSeller: seller, fetchSellerById, loading } = useSellersStore();
-  // const { mockDataOrders, fetchMockOrders } = useOrdersStore();
-    // const { allOrders, fetchOrders } = useOrdersStore();
-
-  const { commissionRules, fetchTiers } = useTiersStore();
-  const canSeeRates = useAccess()("tiers.view");
-  const { payouts, saving, fetchPayouts, recordTransfer } = usePayoutsStore();
-  const [transferOpen, setTransferOpen] = useState(false);
+  const can = useAccess();
+  const canVerify = can("sellers.approve") || can("sellers.edit");
+  const [verifying, setVerifying] = useState<"NTN" | "BANK" | null>(null);
+  const [verifySaving, setVerifySaving] = useState(false);
 
   useEffect(() => {
     fetchSellerById(sellerId);
-    if (canSeeRates) fetchTiers();
-    // fetchPayouts();
-    // if (!useOrdersStore.getState().allOrders.length) fetchOrders();
-  }, [sellerId, fetchSellerById, canSeeRates, fetchTiers,
-    // fetchPayouts, fetchOrders
-  ]);
-
-  // const orders = allOrders.length ? allOrders : ORDERS_MOCK;
-
-  const rateBps = useMemo(
-    () =>
-      resolveCommission(commissionRules, [], sellerId, null)?.rateBps ??
-      FALLBACK_RATE_BPS,
-    [commissionRules, sellerId]
-  );
-  // const earnings = useMemo(
-  //   () => computeSellerEarnings(sellerId, orders, payouts, rateBps),
-  //   [sellerId, orders, payouts, rateBps]
-  // );
-  // const sellerOrders = useMemo(
-  //   () =>
-  //     orders.flatMap((o) =>
-  //       o.suborders
-  //         .filter((s) => s.sellerId === sellerId)
-  //         .map((s) => ({ order: o, parcel: s }))
-  //     ),
-  //   [orders, sellerId]
-  // );
-  const history = payouts.filter((p) => p.sellerId === sellerId);
+  }, [sellerId, fetchSellerById]);
 
   if (!seller) {
     return (
@@ -110,11 +62,21 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
     !seller.legalName.startsWith("[") &&
     bank.accountTitle.trim().toLowerCase() !==
       seller.legalName.trim().toLowerCase();
-  const target = `Seller ${seller.name}`;
-  const canTransfer =
-    !!bank
-    //  && earnings.balance > 0 
-     && seller.status !== "SUSPENDED";
+  const verify = async () => {
+    setVerifySaving(true);
+    try {
+      if (verifying === "NTN" && seller.ntn) await sellersApi.verifyNtn(seller.ntn.id);
+      if (verifying === "BANK" && bank) await sellersApi.verifyBank(bank.id);
+      toast({ title: verifying === "NTN" ? "NTN verified" : "Bank account verified" });
+      await fetchSellerById(sellerId);
+    } catch (err) {
+      toast({ variant: "destructive", title: "Not verified", description: apiErrorMessage(err) });
+    } finally {
+      setVerifySaving(false);
+      setVerifying(null);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -191,187 +153,13 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">
-          {/* Payout summary */}
-          <Card className="flex flex-col gap-4 rounded-2xl p-[18px] shadow-none">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-[15px] font-semibold">Payouts</h2>
-                <p className="text-[13px] text-muted-foreground">
-                  Delivered parcels only · commission {formatRate(rateBps)} on
-                  item value · shipping is not included
-                </p>
-              </div>
-              <Button
-                disabled={!canTransfer}
-                title={
-                  !bank
-                    ? "No bank account on file"
-                    // : earnings.balance <= 0
-                    //   ? "Nothing owed right now"
-                      : undefined
-                }
-                className="min-h-11 cursor-pointer rounded-[10px]"
-                onClick={() => setTransferOpen(true)}
-              >
-                <Banknote /> Record transfer
-              </Button>
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: "Delivered sales", value: 20 },
-                {
-                  label: `Commission (${formatRate(rateBps)})`,
-                  value:-0
-                },
-                { label: "Paid so far", value:0},
-                {
-                  label: "To transfer now",
-                  value: 0,
-                  strong: true,
-                },
-              ].map((t) => (
-                <div
-                  key={t.label}
-                  className={
-                    t.strong
-                      ? "rounded-xl border-2 border-primary/40 bg-accent/60 p-3"
-                      : "rounded-xl border p-3"
-                  }
-                >
-                  <p className="text-xs text-muted-foreground">{t.label}</p>
-                  <p
-                    className={
-                      t.strong
-                        ? "text-xl font-semibold text-primary"
-                        : "text-lg font-semibold"
-                    }
-                  >
-                    {t.value < 0
-                      ? `− ${formatPKR(-t.value)}`
-                      : formatPKR(t.value)}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <p className="text-[13px] text-muted-foreground">
-              {formatPKR(0)} more is in parcels not delivered
-              yet; it becomes payable on delivery. Withholding tax is not
-              deducted here yet.
-            </p>
-          </Card>
-
-          {/* Orders */}
-          {/* <Card className="rounded-2xl p-[18px] shadow-none">
-            <h2 className="mb-3 text-[15px] font-semibold">
-              Orders ({sellerOrders.length})
-            </h2>
-            {sellerOrders.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">No orders yet.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Order</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Items</TableHead>
-                    <TableHead>Item value</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="w-0" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sellerOrders.slice(0, 15).map(({ order, parcel }) => (
-                    <TableRow key={parcel.id}>
-                      <TableCell className="font-medium">
-                        {order.orderNumber}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(order.placedAt)}
-                      </TableCell>
-                      <TableCell className="max-w-[220px] truncate">
-                        {itemsSummary(parcel)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {formatPKR(parcel.subtotal)}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge
-                          tone={suborderStatusToneMap[parcel.status]}
-                        >
-                          {suborderStatusLabelMap[parcel.status]}
-                        </StatusBadge>
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          asChild
-                          variant="secondary"
-                          size="sm"
-                          className="cursor-pointer rounded-[10px]"
-                        >
-                          <Link href={`/orders?order=${order.orderNumber}`}>
-                            Open
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-            {sellerOrders.length > 15 && (
-              <p className="mt-2 text-[13px] text-muted-foreground">
-                Showing the latest 15 of {sellerOrders.length}.
-              </p>
-            )}
-          </Card> */}
-
-          {/* Payout history */}
-          <Card className="rounded-2xl p-[18px] shadow-none">
-            <h2 className="mb-3 text-[15px] font-semibold">Transfers made</h2>
-            {history.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">
-                No transfers recorded yet.
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Date</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Reference</TableHead>
-                    <TableHead>To account</TableHead>
-                    <TableHead>Recorded by</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.map((p) => (
-                    <TableRow key={p.id}>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(p.paidAt)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap font-medium">
-                        {formatPKR(p.amount)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {p.reference}
-                        {p.note && (
-                          <p className="text-xs text-muted-foreground">
-                            {p.note}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">
-                        •••• {p.ibanLast4}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {p.recordedBy}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </Card>
+          {can("payouts.view") && (
+            <SellerPayouts
+              sellerId={sellerId}
+              canRecord={can("payouts.create")}
+              refreshKey={`${seller.ntn?.status}-${bank?.id}-${bank?.status}`}
+            />
+          )}
         </div>
 
         <div className="flex flex-col gap-4">
@@ -395,7 +183,10 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
               </dd>
               <dt className="text-muted-foreground">NTN</dt>
               <dd className="min-w-0">
-             {seller.ntnNumber || "—"}
+             {seller.ntnNumber || "—"}{" "}
+                {seller.ntn && (
+                  <VerificationState status={seller.ntn.status} onVerify={canVerify ? () => setVerifying("NTN") : undefined} />
+                )}
               </dd>
               <dt className="text-muted-foreground">Address</dt>
               <dd>{seller.businessAddress || "—"}</dd>
@@ -414,14 +205,11 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
                   <dd>{bank.bankName}</dd>
                   <dt className="text-muted-foreground">Account title</dt>
                   <dd>{bank.accountTitle}</dd>
-                  <dt className="text-muted-foreground">IBAN</dt>
-                  <dd className="min-w-0">
-                    <SensitiveValue
-                      value={bank.iban}
-                      kind="account"
-                      label="IBAN"
-                      target={target}
-                    />
+                  <dt className="text-muted-foreground">Account</dt>
+                  <dd className="tabular-nums">•••• {bank.last4}</dd>
+                  <dt className="text-muted-foreground">Check</dt>
+                  <dd>
+                    <VerificationState status={bank.status} onVerify={canVerify ? () => setVerifying("BANK") : undefined} />
                   </dd>
                 </dl>
                 {titleMismatch && (
@@ -439,13 +227,6 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
                 portal; payouts are blocked until then.
               </p>
             )}
-            {bank &&
-              ibanLast4(bank.iban) &&
-              history.some((p) => p.ibanLast4 !== ibanLast4(bank.iban)) && (
-                <p className="text-xs text-[#8A5A00]">
-                  The bank account changed after an earlier transfer.
-                </p>
-              )}
           </Card>
 
           {/* Documents */}
@@ -470,7 +251,7 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
                     </StatusBadge>
                     {doc.url && (
                       <a
-href={`${env.NEXT_PUBLIC_MEDIA_BASE_URL}${doc.url}`}                        target="_blank"
+href={toMediaUrl(env.NEXT_PUBLIC_MEDIA_BASE_URL, doc.url)}                        target="_blank"
                         rel="noopener noreferrer"
                         className="text-primary hover:underline"
                       >
@@ -488,36 +269,39 @@ href={`${env.NEXT_PUBLIC_MEDIA_BASE_URL}${doc.url}`}                        targ
         </div>
       </div>
 
-      {bank && (
-        <RecordTransferDialog
-          open={transferOpen}
-          sellerName={seller.name}
-          bank={bank}
-          balance={0}
-          saving={saving}
-          onClose={() => setTransferOpen(false)}
-          onSubmit={async (dto) => {
-            const res = await recordTransfer(
-              { sellerId: seller.id, ...dto },
-              {
-                balance:10,
-                ibanLast4: ibanLast4(bank.iban),
-                sellerName: seller.name,
-              }
-            );
-            toast(
-              res.success
-                ? { title: res.message }
-                : {
-                    variant: "destructive",
-                    title: "Not recorded",
-                    description: res.message,
-                  }
-            );
-            return res.success;
-          }}
-        />
-      )}
+      <ConfirmDialog
+        open={!!verifying}
+        title={verifying === "NTN" ? "Mark this NTN as verified?" : "Mark this bank account as verified?"}
+        description={
+          verifying === "NTN"
+            ? `NTN ending ${seller.ntn?.last4}. Check it against the tax certificate first.`
+            : `${bank?.bankName}, ${bank?.accountTitle}, ending ${bank?.last4}. Check it against the bank proof first; payouts go to this account.`
+        }
+        confirmLabel={verifySaving ? "Saving..." : "Mark verified"}
+        loading={verifySaving}
+        onClose={() => setVerifying(null)}
+        onConfirm={verify}
+      />
     </div>
+  );
+}
+
+const verificationMap: Record<VerificationStatus, { label: string; tone: StatusTone }> = {
+  PENDING: { label: "Not verified", tone: "warning" },
+  VERIFIED: { label: "Verified", tone: "success" },
+  REJECTED: { label: "Rejected", tone: "danger" },
+  SUPERSEDED: { label: "Replaced", tone: "neutral" },
+};
+
+function VerificationState({ status, onVerify }: { status: VerificationStatus; onVerify?: () => void }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <StatusBadge tone={verificationMap[status].tone}>{verificationMap[status].label}</StatusBadge>
+      {status === "PENDING" && onVerify && (
+        <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-primary hover:underline" onClick={onVerify}>
+          Verify
+        </button>
+      )}
+    </span>
   );
 }

@@ -1,74 +1,42 @@
-import type { OrderDetail, SubOrder, SubOrderStatus } from "@/features/orders/orders.types";
-import { EarningLine, SellerEarnings, SellerPayout } from "./payouts.types";
+import type { StatusTone } from "@/components/ui/StatusBadge";
+import { PayoutBlock, StatementMonth, VendorStatement } from "./payouts.types";
 
-/** Parcels that are on their way; counted as "in progress", not payable yet. */
-const IN_PROGRESS: SubOrderStatus[] = [
-  "PENDING_ACCEPTANCE",
-  "ACCEPTED",
-  "SHIPPED",
-];
+/** "PKR 1,250.50" or "PKR 1,250": a balance is paid to the paisa. */
+export const formatMoney = (amount: number) =>
+  `${amount < 0 ? "− " : ""}PKR ${Math.abs(amount).toLocaleString("en-PK", {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
 
-/** Formats sub-order lines into a readable summary string. */
-const formatSubOrderItems = (subOrder: SubOrder): string =>
-  subOrder.lines
-    .map((line) => `${line.quantity}× ${line.productName}`)
-    .join(", ");
+export const payoutBlockLabelMap: Record<PayoutBlock, string> = {
+  SELLER_SUSPENDED: "Vendor not approved",
+  TAX_ID_MISSING: "NTN not verified",
+  BANK_NOT_VERIFIED: "Bank account not verified",
+};
 
-/**
- * What a seller has earned and is owed. Only delivered/completed parcels are payable;
- * commission is taken on the item value (converted from minor units to PKR).
- */
-export function computeSellerEarnings(
-  sellerId: string,
-  orders: OrderDetail[],
-  payouts: SellerPayout[],
-  rateBps: number,
-): SellerEarnings {
-  const lines: EarningLine[] = [];
-  let inProgress = 0;
+export const statementStatusMap: Record<VendorStatement["status"], { label: string; tone: StatusTone }> = {
+  DRAFT: { label: "Draft", tone: "warning" },
+  IN_REVIEW: { label: "In review", tone: "info" },
+  ON_HOLD: { label: "On hold", tone: "warning" },
+  ISSUED: { label: "Issued", tone: "success" },
+  SUPERSEDED: { label: "Replaced", tone: "neutral" },
+};
 
-  for (const o of orders) {
-    for (const s of o.subOrders) {
-      if (s.sellerId !== sellerId) continue;
+const MONTHS_SHOWN = 12;
 
-      const subtotal = s.itemsSubtotalMinor / 100;
+/** The last finished months, newest first. A running month can still change, so it has no statement yet. */
+export const finishedMonths = (now = new Date()): StatementMonth[] => {
+  const [year, month] = now.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" }).split("-").map(Number);
+  return Array.from({ length: MONTHS_SHOWN }, (_, i) => {
+    const d = new Date(Date.UTC(year, month - 2 - i, 1));
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
+  });
+};
 
-      if (s.status === "DELIVERED" || s.status === "COMPLETED") {
-        const commission = Math.round((subtotal * rateBps) / 10000);
-        lines.push({
-          orderNumber: o.orderNumber,
-          suborderId: s.id,
-          date: o.placedAt,
-          items: formatSubOrderItems(s),
-          subtotal,
-          commission,
-          net: subtotal - commission,
-        });
-      } else if (IN_PROGRESS.includes(s.status)) {
-        inProgress += subtotal;
-      }
-    }
-  }
-
-  const sum = (f: (l: EarningLine) => number) => lines.reduce((t, l) => t + f(l), 0);
-  const gross = sum((l) => l.subtotal);
-  const commission = sum((l) => l.commission);
-  const net = gross - commission;
-  const paid = payouts
-    .filter((p) => p.sellerId === sellerId)
-    .reduce((t, p) => t + p.amount, 0);
-
-  return {
-    rateBps,
-    lines: lines.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
-    inProgress,
-    gross,
-    commission,
-    net,
-    paid,
-    balance: net - paid,
-  };
-}
-
-export const ibanLast4 = (iban?: string | null) =>
-  iban ? iban.replace(/\s/g, "").slice(-4) : "";
+/** "November 2026" */
+export const monthLabel = ({ year, month }: StatementMonth) =>
+  new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });

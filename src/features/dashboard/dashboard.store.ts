@@ -1,15 +1,12 @@
 import { create } from "zustand";
-import { useOrdersStore } from "@/features/orders/orders.store";
-import { useSellersStore } from "@/features/sellers/sellers.store";
-import { useProductsStore } from "@/features/products/products.store";
-// import { PRODUCTS_MOCK } from "@/features/products/products.mock";
-import { DashboardData } from "./dashboard.types";
-import { buildDashboard, SELLERS_MOCK } from "./dashboard.mock";
+import { apiErrorMessage } from "@/shared/helpers/apiError";
+import { DashboardApi } from "./dashboard.api";
+import { DashboardCounts } from "./dashboard.types";
 
 type DashboardStore = {
   loading: boolean;
   error: string | null;
-  data: DashboardData | null;
+  data: DashboardCounts | null;
 
   fetchDashboard: () => Promise<void>;
 };
@@ -21,24 +18,10 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
 
   fetchDashboard: async () => {
     set({ loading: true, error: null });
-
     try {
-      // TODO(api): const res = await dashboardApi.getDashboard();
-      // if (!res.status) { set({ error: res.message, loading: false }); return; }
-      // set({ data: res.data!, loading: false });
-      // The backend must count with the same status filters as the list endpoints (see DashboardStats).
-      const sellers = useSellersStore.getState().sellers;
-      const products = useProductsStore.getState().allProducts;
-
-      set({
-        data: buildDashboard(
-          sellers.length ? sellers : SELLERS_MOCK,
-        ),
-        loading: false,
-      });
-    } catch (e: any) {
-      const message = e?.response?.data?.message ?? "Something went wrong";
-      set({ error: message, loading: false });
+      set({ data: await DashboardApi.getCounts(), loading: false });
+    } catch (err) {
+      set({ error: apiErrorMessage(err, "Could not load the dashboard"), loading: false });
     }
   },
 }));

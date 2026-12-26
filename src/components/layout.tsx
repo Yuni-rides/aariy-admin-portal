@@ -17,6 +17,7 @@ import {
   User,
   LogOut,
   Library,
+  Banknote,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Collections", icon: Library, href: "/collections", ready: true, access: "products.view" },
   { label: "Users", icon: Users, href: "/users", ready: true, access: "users.view" },
   { label: "Orders", icon: ShoppingBag, href: "/orders", ready: true, access: "orders.view" },
+  { label: "Payouts", icon: Banknote, href: "/payouts", ready: true, access: "payouts.view" },
   { label: "Tier Management", icon: Layers, href: "/tiers", ready: true, access: "tiers.view" },
     { label: "Country", icon: Package, href: "/country", ready: true },
   { label: "Sales", icon: Layers, href: "/sales", ready: true, access: "products.edit" },

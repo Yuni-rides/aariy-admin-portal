@@ -66,6 +66,7 @@ export type Seller = {
   activeSale?: SellerSale | null;
   /** Where payouts are sent. Checked against the bank proof document during KYB. */
   bankAccount?: SellerBankAccount | null;
+  ntn?: SellerIdentifier | null;
   /** Pickup / business address. */
   businessAddress?: string | null;
 
@@ -85,12 +86,16 @@ export type SellerBankAccount = {
   bankName: string;
   /** Must match the legal name on KYB documents. */
   accountTitle: string;
-  iban: string;
-  taxStatus?: string | null;
-  payoutsEnabled?: boolean;
-  trainingCompletedAt?: string | null;
-  approval?: SellerApprovalInfo;
+  /** The API never sends the whole number. */
+  last4: string;
+  id: string;
+  status: VerificationStatus;
 };
+
+export type VerificationStatus = "PENDING" | "VERIFIED" | "REJECTED" | "SUPERSEDED";
+
+/** NTN or CNIC; the API never sends the whole number. */
+export type SellerIdentifier = { id: string; last4: string; status: VerificationStatus };
 
 export type SellerApprovalInfo = {
   submitted: boolean;
