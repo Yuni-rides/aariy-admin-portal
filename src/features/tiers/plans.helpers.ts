@@ -36,9 +36,6 @@ export function toggleAccess(access: PortalModuleKey[], key: PortalModuleKey): P
   return PORTAL_MODULES.map((m) => m.key).filter((k) => next.has(k));
 }
 
-/** Vendors this close to their last paid day show as "Ending soon". */
-export const EXPIRING_DAYS = 7;
-
 export const paymentMethodLabelMap: Record<PaymentMethod, string> = {
   BANK_TRANSFER: "Bank transfer",
   MOBILE_WALLET: "JazzCash / Easypaisa",
@@ -65,13 +62,6 @@ export const monthEnd = (start: string) => {
 export const daysLeft = (periodEnd: string, today = todayIso()) =>
   Math.round((Date.parse(`${periodEnd}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 
-export function vendorPlanStatus(v: VendorPlan, today = todayIso()): VendorPlanStatus {
-  if (v.planId === "FREE" || !v.periodEnd) return "FREE";
-  const left = daysLeft(v.periodEnd, today);
-  if (left < 0) return "EXPIRED";
-  return left <= EXPIRING_DAYS ? "EXPIRING" : "ACTIVE";
-}
-
 export const vendorPlanStatusMap: Record<VendorPlanStatus, { label: string; tone: StatusTone }> = {
   EXPIRED: { label: "Payment due", tone: "danger" },
   EXPIRING: { label: "Ending soon", tone: "warning" },
@@ -88,18 +78,8 @@ export function daysLeftText(periodEnd: string) {
   return `${plural(left, "day")} left`;
 }
 
-/** Vendors who need a payment come first. */
-const STATUS_ORDER: Record<VendorPlanStatus, number> = { EXPIRED: 0, EXPIRING: 1, ACTIVE: 2, FREE: 3 };
-export const sortVendorPlans = (list: VendorPlan[]) =>
-  [...list].sort(
-    (a, b) =>
-      STATUS_ORDER[vendorPlanStatus(a)] - STATUS_ORDER[vendorPlanStatus(b)] ||
-      (a.periodEnd ?? "").localeCompare(b.periodEnd ?? "") ||
-      a.vendorName.localeCompare(b.vendorName),
-  );
-
 /** The plan whose access applies today: once the paid month is over, that is Free. */
-export const currentPlanId = (v: VendorPlan): PlanId => (vendorPlanStatus(v) === "EXPIRED" ? "FREE" : v.planId);
+export const currentPlanId = (v: VendorPlan): PlanId => (v.status === "EXPIRED" ? "FREE" : v.planId);
 
 export const vendorsText = (n: number) => plural(n, "vendor");
 

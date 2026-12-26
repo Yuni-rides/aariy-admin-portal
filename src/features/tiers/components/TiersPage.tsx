@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAccess } from "@/features/auth/useAccess";
-import { vendorPlanStatus } from "../plans.helpers";
-import { usePlansStore } from "../plans.store";
+import { usePlansStore, VENDORS_PER_PAGE } from "../plans.store";
 import { CommissionTaxTab } from "./CommissionTaxTab";
 import { PlansTab } from "./PlansTab";
 import { VendorPlansTab } from "./VendorPlansTab";
@@ -19,10 +18,16 @@ const TABS: [View, string][] = [
 
 export default function TiersPage() {
   const can = useAccess();
-  // TODO(api): confirm this key with backend.
-  const canManage = can("tiers.manage");
+  const canManage = can("tiers.edit") || can("tiers.create");
+  const canApprove = can("tiers.approve");
   const [view, setView] = useState<View>("PLANS");
-  const dueCount = usePlansStore((s) => s.vendorPlans.filter((v) => vendorPlanStatus(v) === "EXPIRED").length);
+  const dueCount = usePlansStore((s) => s.dueCount);
+  const fetchVendors = usePlansStore((s) => s.fetchVendors);
+
+  // For the "payment due" count on the tab.
+  useEffect(() => {
+    fetchVendors({ page: 1, limit: VENDORS_PER_PAGE });
+  }, [fetchVendors]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -70,7 +75,7 @@ export default function TiersPage() {
       )}
       {view === "COMMISSION" && (
         <div role="tabpanel">
-          <CommissionTaxTab canManage={canManage} />
+          <CommissionTaxTab canManage={canManage} canApprove={canApprove} />
         </div>
       )}
     </div>

@@ -19,6 +19,7 @@ import { toast } from "@/hooks/useToast";
 import { formatPKR, toMediaUrl } from "@/lib/format";
 import { useOrdersStore } from "@/features/orders/orders.store";
 
+import { useAccess } from "@/features/auth/useAccess";
 import { useTiersStore } from "@/features/tiers/tiers.store";
 import { formatRate, resolveCommission } from "@/features/tiers/tiers.helpers";
 import { usePayoutsStore } from "@/features/payouts/payouts.store";
@@ -55,16 +56,17 @@ export default function SellerDetailPage({ sellerId }: { sellerId: string }) {
     // const { allOrders, fetchOrders } = useOrdersStore();
 
   const { commissionRules, fetchTiers } = useTiersStore();
+  const canSeeRates = useAccess()("tiers.view");
   const { payouts, saving, fetchPayouts, recordTransfer } = usePayoutsStore();
   const [transferOpen, setTransferOpen] = useState(false);
 
   useEffect(() => {
     fetchSellerById(sellerId);
-    // fetchTiers();
+    if (canSeeRates) fetchTiers();
     // fetchPayouts();
     // if (!useOrdersStore.getState().allOrders.length) fetchOrders();
-  }, [sellerId, fetchSellerById, 
-    // fetchTiers, fetchPayouts, fetchOrders
+  }, [sellerId, fetchSellerById, canSeeRates, fetchTiers,
+    // fetchPayouts, fetchOrders
   ]);
 
   // const orders = allOrders.length ? allOrders : ORDERS_MOCK;

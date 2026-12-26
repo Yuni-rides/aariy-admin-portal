@@ -21,10 +21,11 @@ export type RateDialogState = {
   hint?: string;
   current?: Dated | null;
   planned?: Dated | null;
-  pick?: { sellers: Option[]; categories: Option[] };
-  /** Taxes are switched off elsewhere, so 0% isn't a rate for them. */
+  pick?: { sellers: Option[]; categories?: Option[] };
+  /** The tax for every vendor is switched off elsewhere, so 0% isn't a rate for it. */
   aboveZero?: boolean;
-  onSave: (dto: RateDto, target: CommissionTarget | null) => void;
+  /** Returns an error to show in the form, or null when saved. */
+  onSave: (dto: RateDto, target: CommissionTarget | null) => Promise<string | null>;
 };
 
 /** One small form for every rate: how much, and from which day. */
@@ -41,13 +42,15 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
   const { title, hint, current, planned, pick, aboveZero, onSave } = state;
   const [scope, setScope] = useState<"SELLER" | "CATEGORY">("SELLER");
   const [targetId, setTargetId] = useState("");
-  const [rate, setRate] = useState(current?.rateBps ? String(current.rateBps / 100) : "");
+  const [rate, setRate] = useState(current ? String(current.rateBps / 100) : "");
   const [from, setFrom] = useState(todayIso());
   const [errors, setErrors] = useState<{ target?: string; rate?: string; from?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const options = pick ? (scope === "SELLER" ? pick.sellers : pick.categories) : [];
+  const options = pick ? (scope === "SELLER" ? pick.sellers : pick.categories ?? []) : [];
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const rateBps = parseRate(rate);
     const next: typeof errors = {};
@@ -59,13 +62,15 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
     setErrors(next);
     if (rateBps === null || Object.keys(next).length) return;
 
-    const name = options.find((o) => o.value === targetId)?.label ?? null;
-    const target: CommissionTarget | null = !pick
-      ? null
-      : scope === "SELLER"
-        ? { scope, sellerId: targetId, sellerName: name }
-        : { scope, categoryId: targetId, categoryName: name };
-    onSave({ rateBps, effectiveFrom: from }, target);
+    const picked = options.find((o) => o.value === targetId);
+    setSaving(true);
+    setSaveError(
+      await onSave(
+        { rateBps, effectiveFrom: from },
+        picked ? { scope, subject: { id: picked.value, name: picked.label } } : null,
+      ),
+    );
+    setSaving(false);
   };
 
   return (
@@ -81,7 +86,7 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
 
       {pick && (
         <>
-          <div>
+          {pick.categories && <div>
             <span className={labelClass}>This rate is for</span>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="This rate is for">
               {(["SELLER", "CATEGORY"] as const).map((s) => (
@@ -104,7 +109,7 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
           <div>
             <FilterSelect
               key={scope}
@@ -153,7 +158,12 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
         </div>
       </div>
 
-      <p className="text-[13px] text-muted-foreground">Only orders placed from this day use the new rate.</p>
+      <p className="text-[13px] text-muted-foreground">
+        A second person approves it first. Then orders placed from this day use the new rate.
+      </p>
+      {saveError && (
+        <p role="alert" className="rounded-[10px] bg-[#FDE5E5] px-3 py-2 text-[13px] text-[#A12A2A]">{saveError}</p>
+      )}
       {planned && (
         <p className="rounded-[10px] bg-[#FFF1D6] px-3 py-2 text-[13px] text-[#8A5A00]">
           {from && from > planned.effectiveFrom
@@ -166,7 +176,9 @@ function RateForm({ state, onClose }: { state: RateDialogState; onClose: () => v
         <Button type="button" variant="secondary" className="min-h-11 cursor-pointer rounded-[10px]" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11 cursor-pointer rounded-[10px]">Save rate</Button>
+        <Button type="submit" disabled={saving} className="min-h-11 cursor-pointer rounded-[10px]">
+          {saving ? "Saving…" : "Save rate"}
+        </Button>
       </div>
     </form>
   );

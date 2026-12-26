@@ -1,4 +1,5 @@
-export type SaleState = "DRAFT" | "SCHEDULED" | "LIVE" | "ENDED" | "PAUSED";
+/** What the API shows: OFF = switched off, whatever its dates. */
+export type SaleState = "LIVE" | "UPCOMING" | "ENDED" | "OFF";
 
 export type SaleAppliesTo = "ALL" | "SELECTED";
 
@@ -18,35 +19,35 @@ export type Sale = {
   productIds: string[];
   isActive: boolean;
   state: SaleState;
-  market?: string;
+  market: string | null;
+};
+
+/** One sale also names what it covers (GET /admin/sales/:id). */
+export type SaleDetail = Sale & {
+  brands: { id: string; name: string }[];
+  categories: { id: string; name: string }[];
+  products: { id: string; name: string; image: string | null; brand?: { name: string } }[];
 };
 
 export type SalesQuery = {
-  state?: SaleState | string;
+  state?: SaleState;
   page?: number;
   limit?: number;
   search?: string;
 };
 
-export type SalesPaginationMeta = {
-  page: number;
-  limit: number;
-  total: number;
-};
+type ApiResponse<T> = { status: boolean; code: string; message: string; data?: T };
 
-export type GetSalesResponse = {
-  status: boolean;
-  code: string;
-  message: string;
-  data?: {
-    data: Sale[];
-    meta: SalesPaginationMeta;
-  };
-};
+export type GetSalesResponse = ApiResponse<{
+  data: Sale[];
+  meta: { page: number; limit: number; total: number };
+}>;
+
+export type GetSaleResponse = ApiResponse<SaleDetail>;
 
 export type CreateSaleDto = {
   name: string;
-  description?: string;
+  description: string | null;
   discountPercent: number;
   appliesTo: SaleAppliesTo;
   brandIds?: string[];
@@ -58,16 +59,9 @@ export type CreateSaleDto = {
   imageKey?: string | null;
 };
 
-export type UpdateSaleDto = Partial<CreateSaleDto> & {
-  isActive?: boolean;
-};
+export type UpdateSaleDto = Partial<CreateSaleDto> & { isActive?: boolean };
 
-export type SaveSaleResponse = {
-  status: boolean;
-  code: string;
-  message: string;
-  data?: {
-    id: string;
-    slug?: string;
-  };
-};
+export type SaveSaleResponse = ApiResponse<{ id: string; slug?: string }>;
+
+/** Something picked for a sale: a brand, category or product. */
+export type PickItem = { id: string; name: string; note?: string; image?: string | null };

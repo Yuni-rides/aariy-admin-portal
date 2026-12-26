@@ -12,7 +12,6 @@ import {
   formatPkr,
   paymentMethodLabelMap,
   PORTAL_MODULES,
-  vendorPlanStatus,
   vendorPlanStatusMap,
 } from "../plans.helpers";
 import { formatDay } from "../tiers.helpers";
@@ -31,7 +30,7 @@ export function VendorPlanDialog({ vendor, plans, canManage, onClose, onChangePl
   if (!vendor) return null;
   const plan = plans.find((p) => p.id === vendor.planId);
   const access = plans.find((p) => p.id === currentPlanId(vendor))?.access ?? [];
-  const status = vendorPlanStatus(vendor);
+  const status = vendor.status;
   const badge = vendorPlanStatusMap[status];
 
   return (

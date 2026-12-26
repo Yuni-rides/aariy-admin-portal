@@ -1,8 +1,22 @@
 import { http } from "@/shared/api/http";
-import { ActiveInActiceCategoryResponse, CategoryField, CreateCategoryDto, CreateParentCategoryResponse, DeleteCategoryResponse, GetCategoriesResponse, UpdateCategoryDto } from "./categories.types";
+import { ActiveInActiceCategoryResponse, Category, CategoryField, CreateCategoryDto, CreateParentCategoryResponse, DeleteCategoryResponse, GetCategoriesResponse, UpdateCategoryDto } from "./categories.types";
 
+
+const STORE_TREE_LIMIT = 100;
+
+/** The store's tree nests children without naming their parent; the category helpers need it. */
+const withParents = (list: Category[], parentId: string | null = null): Category[] =>
+  list.map((c) => ({ ...c, parentId, children: withParents(c.children ?? [], c.id) }));
 
 export const categoryApi = {
+  /** Every active category. For pickers: staff without the category permission can open it too. */
+  getStoreTree: async (): Promise<Category[]> => {
+    const res = await http.get<{ data?: { data?: Category[] } }>("/store/categories", {
+      params: { limit: STORE_TREE_LIMIT },
+    });
+    return withParents(res.data.data?.data ?? []);
+  },
+
   getCategories: async (
 
        page?: number,

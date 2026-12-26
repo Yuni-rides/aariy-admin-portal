@@ -1,570 +1,371 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Search, X } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ImagePlus, X } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { FieldError, FieldLabel } from "@/components/ui/Field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/Select";
-import { ds, selectClass } from "@/features/products/components/ProductFormParts";
-import { useSellersStore } from "@/features/sellers/sellers.store";
-import { Seller } from "@/features/sellers/sellers.types";
-import {
-  CreateSaleDto,
-  Sale,
-  SaleAppliesTo,
-} from "../sales.types";
-import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/utils";
+import { ds } from "@/features/products/components/ProductFormParts";
+import { resolveMediaSrc } from "@/features/settings/settings.helpers";
+import { apiErrorMessage } from "@/shared/helpers/apiError";
+import { mediaApi } from "@/shared/api/media.api";
+import { SalesApi, salePickers } from "../sales.api";
+import { MAX_DISCOUNT, MIN_DISCOUNT, toDateTimeLocal } from "../sales.helper";
+import { CreateSaleDto, PickItem, SaleAppliesTo, SaleDetail } from "../sales.types";
+import { SalePicker } from "./SalePicker";
 
-type BrandOption = {
-  id: string;
-  name: string;
-  sellerName?: string;
-};
+const DEFAULT_MARKET = "PK";
 
-export type SaleFormState = {
+type SaleForm = {
   name: string;
   description: string;
   discountPercent: string;
   appliesTo: SaleAppliesTo;
-  sellerId: string;
-  brandIds: string[];
+  brands: PickItem[];
+  categories: PickItem[];
+  products: PickItem[];
   startsAt: string;
   endsAt: string;
-  market: string;
+  imageKey: string | null;
+  image: string | null;
 };
 
-export const EMPTY_SALE_FORM: SaleFormState = {
+type Errors = Partial<Record<"name" | "discountPercent" | "picked" | "startsAt" | "endsAt", string>>;
+
+const EMPTY: SaleForm = {
   name: "",
   description: "",
   discountPercent: "",
   appliesTo: "SELECTED",
-  sellerId: "",
-  brandIds: [],
+  brands: [],
+  categories: [],
+  products: [],
   startsAt: "",
   endsAt: "",
-  market: "PK",
+  imageKey: null,
+  image: null,
 };
+
+const toForm = (s: SaleDetail): SaleForm => ({
+  name: s.name,
+  description: s.description ?? "",
+  discountPercent: String(s.discountPercent),
+  appliesTo: s.appliesTo,
+  brands: s.brands,
+  categories: s.categories,
+  products: s.products.map((p) => ({ id: p.id, name: p.name, note: p.brand?.name, image: p.image })),
+  startsAt: toDateTimeLocal(s.startsAt),
+  endsAt: toDateTimeLocal(s.endsAt),
+  imageKey: s.imageKey,
+  image: s.image,
+});
+
+const idsOf = (items: PickItem[]) => items.map((i) => i.id);
+
+function validate(form: SaleForm): Errors {
+  const errors: Errors = {};
+  const discount = Number(form.discountPercent);
+  if (form.name.trim().length < 2) errors.name = "Enter a name";
+  if (!Number.isInteger(discount) || discount < MIN_DISCOUNT || discount > MAX_DISCOUNT)
+    errors.discountPercent = `Enter a whole number from ${MIN_DISCOUNT} to ${MAX_DISCOUNT}`;
+  if (form.appliesTo === "SELECTED" && !form.brands.length && !form.categories.length && !form.products.length)
+    errors.picked = "Choose at least one brand, category or product";
+  if (!form.startsAt) errors.startsAt = "Choose when it starts";
+  if (!form.endsAt) errors.endsAt = "Choose when it ends";
+  else if (form.startsAt && new Date(form.endsAt) <= new Date(form.startsAt))
+    errors.endsAt = "It must end after it starts";
+  return errors;
+}
+
+const toDto = (form: SaleForm): CreateSaleDto => ({
+  name: form.name.trim(),
+  description: form.description.trim() || null,
+  discountPercent: Number(form.discountPercent),
+  appliesTo: form.appliesTo,
+  ...(form.appliesTo === "SELECTED"
+    ? {
+        brandIds: idsOf(form.brands),
+        categoryIds: idsOf(form.categories),
+        productIds: idsOf(form.products),
+      }
+    : {}),
+  startsAt: new Date(form.startsAt).toISOString(),
+  endsAt: new Date(form.endsAt).toISOString(),
+});
 
 type SaleFormDialogProps = {
   open: boolean;
-  /** Present when editing. */
-  sale: Sale | null;
+  /** Set when editing. */
+  saleId: string | null;
   saving: boolean;
   onClose: () => void;
-  /** Return an error message to show it in the form, or null when saved. */
-  onSave: (dto: CreateSaleDto, saleId?: string) => Promise<string | null>;
+  /** Returns an error message to show in the form, or null when saved. */
+  onSave: (dto: CreateSaleDto, saleId: string | null) => Promise<string | null>;
 };
 
-const toDateTimeLocal = (iso?: string) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
-};
+export function SaleFormDialog({ open, saleId, ...rest }: SaleFormDialogProps) {
+  return (
+    <Modal open={open} onClose={rest.onClose} className="h-auto max-h-none max-w-[600px]">
+      {open && <SaleFormBody key={saleId ?? "new"} saleId={saleId} {...rest} />}
+    </Modal>
+  );
+}
 
-const toIsoString = (localValue: string) => {
-  if (!localValue) return "";
-  const d = new Date(localValue);
-  return Number.isNaN(d.getTime()) ? localValue : d.toISOString();
-};
-
-const extractBrandsFromSellers = (sellers: Seller[]): BrandOption[] => {
-  const map = new Map<string, BrandOption>();
-
-  for (const seller of sellers) {
-    const candidateList = [
-      ...(seller.brands ?? []),
-      ...(seller.brand ? [seller.brand] : []),
-    ];
-
-    for (const b of candidateList as Array<{ id?: string; name?: string }>) {
-      if (b?.id && !map.has(b.id)) {
-        map.set(b.id, {
-          id: b.id,
-          name: b.name || seller.name || b.id,
-          sellerName: seller.name,
-        });
-      }
-    }
-
-    // Fallback if a seller itself acts as a brand with no nested brand object
-    if (candidateList.length === 0 && seller.id) {
-      if (!map.has(seller.id)) {
-        map.set(seller.id, {
-          id: seller.id,
-          name: seller.name || seller.id,
-          sellerName: seller.name,
-        });
-      }
-    }
-  }
-
-  return Array.from(map.values());
-};
-
-export function SaleFormDialog({
-  open,
-  sale,
-  saving,
-  onClose,
-  onSave,
-}: SaleFormDialogProps) {
-  const [form, setForm] = useState<SaleFormState>(EMPTY_SALE_FORM);
-  const [brandSearch, setBrandSearch] = useState("");
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const { sellers: storeSellers, fetchSellers } = useSellersStore();
+function SaleFormBody({ saleId, saving, onClose, onSave }: Omit<SaleFormDialogProps, "open">) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [form, setForm] = useState<SaleForm>(EMPTY);
+  const [original, setOriginal] = useState<SaleForm | null>(null);
+  const [loading, setLoading] = useState(!!saleId);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      fetchSellers({ status: "APPROVED", page: 1, limit: 100 });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    setErrors({});
-    setSubmitError(null);
-    setBrandSearch("");
-    setDropdownOpen(false);
-
-    if (sale) {
-      setForm({
-        name: sale.name ?? "",
-        description: sale.description ?? "",
-        discountPercent: String(sale.discountPercent ?? ""),
-        appliesTo: sale.appliesTo ?? "SELECTED",
-        sellerId: sale.brandIds?.[0] ?? "",
-        brandIds: sale.brandIds ?? [],
-        startsAt: toDateTimeLocal(sale.startsAt),
-        endsAt: toDateTimeLocal(sale.endsAt),
-        market: sale.market ?? "PK",
-      });
-    } else {
-      setForm(EMPTY_SALE_FORM);
-    }
-  }, [open, sale]);
-
-  const approvedSellers = useMemo(
-    () => (storeSellers ?? []).filter((s) => s.status === "APPROVED"),
-    [storeSellers],
-  );
-
-  const allBrands = useMemo(
-    () => extractBrandsFromSellers(approvedSellers),
-    [approvedSellers],
-  );
-
-  const brandMap = useMemo(() => {
-    const m = new Map<string, BrandOption>();
-    for (const b of allBrands) m.set(b.id, b);
-    return m;
-  }, [allBrands]);
-
-  const filteredBrands = useMemo(() => {
-    const q = brandSearch.trim().toLowerCase();
-    return allBrands.filter((b) => {
-      const alreadySelected = form.brandIds.includes(b.id);
-      if (alreadySelected) return false;
-      if (!q) return true;
-      return (
-        b.name.toLowerCase().includes(q) ||
-        (b.sellerName?.toLowerCase().includes(q) ?? false) ||
-        b.id.toLowerCase().includes(q)
-      );
-    });
-  }, [allBrands, brandSearch, form.brandIds]);
-
-  const update = <K extends keyof SaleFormState>(
-    field: K,
-    value: SaleFormState[K],
-  ) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
-    if (errors[field]) {
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next[field];
-        return next;
-      });
-    }
-  };
-
-  const addBrand = (brandId: string) => {
-    if (!brandId || form.brandIds.includes(brandId)) return;
-    update("brandIds", [...form.brandIds, brandId]);
-    setBrandSearch("");
-    setDropdownOpen(false);
-  };
-
-  const removeBrand = (brandId: string) => {
-    update(
-      "brandIds",
-      form.brandIds.filter((id) => id !== brandId),
-    );
-  };
-
-  const handleSellerQuickSelect = (sellerId: string) => {
-    update("sellerId", sellerId);
-    const seller = approvedSellers.find((s) => s.id === sellerId);
-    if (!seller) return;
-
-    const sellerBrands = extractBrandsFromSellers([seller]);
-    if (sellerBrands.length > 0) {
-      const merged = Array.from(
-        new Set([...form.brandIds, ...sellerBrands.map((b) => b.id)]),
-      );
-      update("brandIds", merged);
-    }
-  };
-
-  const validate = (): Record<string, string> => {
-    const nextErrors: Record<string, string> = {};
-    const discount = Number(form.discountPercent);
-
-    if (!form.name.trim()) {
-      nextErrors.name = "Sale name is required";
-    }
-    if (
-      !form.discountPercent.trim() ||
-      Number.isNaN(discount) ||
-      discount <= 0 ||
-      discount > 100
-    ) {
-      nextErrors.discountPercent = "Enter a valid discount (1–100)";
-    }
-    if (form.appliesTo === "SELECTED" && form.brandIds.length === 0) {
-      nextErrors.brandIds = "Select at least one brand";
-    }
-    if (!form.startsAt) {
-      nextErrors.startsAt = "Start date & time is required";
-    }
-    if (!form.endsAt) {
-      nextErrors.endsAt = "End date & time is required";
-    } else if (
-      form.startsAt &&
-      new Date(form.endsAt).getTime() <= new Date(form.startsAt).getTime()
-    ) {
-      nextErrors.endsAt = "End time must be after start time";
-    }
-
-    return nextErrors;
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitError(null);
-
-    const found = validate();
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-
-    const dto: CreateSaleDto = {
-      name: form.name.trim(),
-      description: form.description.trim() || undefined,
-      discountPercent: Number(form.discountPercent),
-      appliesTo: form.appliesTo,
-      brandIds: form.appliesTo === "SELECTED" ? form.brandIds : undefined,
-      startsAt: toIsoString(form.startsAt),
-      endsAt: toIsoString(form.endsAt),
-      market: form.market.trim() || undefined,
+    if (!saleId) return;
+    let current = true;
+    SalesApi.getSale(saleId)
+      .then((res) => {
+        if (!current) return;
+        if (!res.data) throw new Error(res.message);
+        setForm(toForm(res.data));
+        setOriginal(toForm(res.data));
+      })
+      .catch((err) => {
+        if (!current) return;
+        setLoadFailed(true);
+        setFormError(apiErrorMessage(err, "Could not load this sale"));
+      })
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
     };
+  }, [saleId]);
 
-    const errMsg = await onSave(dto, sale?.id);
-    if (errMsg) {
-      setSubmitError(errMsg);
+  const update = (patch: Partial<SaleForm>) => {
+    setForm((f) => ({ ...f, ...patch }));
+    setErrors({});
+  };
+
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setUploading(true);
+    setFormError(null);
+    try {
+      const saved = await mediaApi.uploadFile(file, { purpose: "BANNER_IMAGE" });
+      update({ imageKey: saved.key, image: saved.key });
+    } catch (err) {
+      setFormError(apiErrorMessage(err, "Could not upload the image"));
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
     }
   };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const found = validate(form);
+    setErrors(found);
+    setFormError(null);
+    if (Object.keys(found).length) return;
+    const dto = {
+      ...toDto(form),
+      ...(saleId ? {} : { market: DEFAULT_MARKET }),
+      // Only a new or removed image is sent; the saved one stays as it is.
+      ...(form.imageKey !== (original?.imageKey ?? null) ? { imageKey: form.imageKey } : {}),
+    };
+    setFormError(await onSave(dto, saleId));
+  };
+
+  const preview = resolveMediaSrc(form.image);
 
   return (
-    <Modal open={open} onClose={onClose} className="h-auto max-w-[580px]">
-      <form
-        onSubmit={submit}
-        noValidate
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sale-form-title"
-        className="flex max-h-[90vh] flex-col gap-4 overflow-y-auto rounded-[14px] bg-white p-6 text-[#1F1A17]"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id="sale-form-title" className="m-0 text-lg font-bold">
-            {sale ? "Edit Sale" : "New Sale"}
-          </h2>
-          <button
-            type="button"
-            aria-label="Close"
-            className="grid h-10 w-10 flex-none cursor-pointer place-items-center border-0 bg-transparent text-[#6B5E57]"
-            onClick={onClose}
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+    <form
+      onSubmit={submit}
+      noValidate
+      className="flex max-h-[90vh] flex-col gap-4 overflow-y-auto rounded-[14px] bg-white p-6 text-[#1F1A17]"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="m-0 text-lg font-bold">{saleId ? "Edit sale" : "New sale"}</h2>
+        <button
+          type="button"
+          aria-label="Close"
+          className="grid h-10 w-10 flex-none cursor-pointer place-items-center border-0 bg-transparent text-[#6B5E57]"
+          onClick={onClose}
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {submitError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {submitError}
-          </div>
-        )}
+      {formError && (
+        <p role="alert" className="m-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {formError}
+        </p>
+      )}
 
-        {/* Sale Name & Discount */}
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-name">Sale Name</FieldLabel>
-            <input
-              id="sale-name"
-              className={ds.input}
-              placeholder="e.g. Winter Sale"
-              value={form.name}
-              onChange={(e) => update("name", e.target.value)}
-              aria-invalid={!!errors.name}
-            />
-            <FieldError>{errors.name}</FieldError>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-discount">Discount (%)</FieldLabel>
-            <input
-              id="sale-discount"
-              type="number"
-              min={1}
-              max={100}
-              className={ds.input}
-              placeholder="20"
-              value={form.discountPercent}
-              onChange={(e) => update("discountPercent", e.target.value)}
-              aria-invalid={!!errors.discountPercent}
-            />
-            <FieldError>{errors.discountPercent}</FieldError>
-          </div>
-        </div>
-
-        {/* Description */}
-        <div className="flex flex-col gap-1.5">
-          <FieldLabel htmlFor="sale-description">Description</FieldLabel>
-          <input
-            id="sale-description"
-            className={ds.input}
-            placeholder="20% off festive wear"
-            value={form.description}
-            onChange={(e) => update("description", e.target.value)}
-          />
-        </div>
-
-        {/* Applies To & Market */}
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-applies-to">Applies To</FieldLabel>
-            <Select
-              value={form.appliesTo}
-              onValueChange={(val) => update("appliesTo", val as SaleAppliesTo)}
-            >
-              <SelectTrigger id="sale-applies-to" className={selectClass}>
-                <SelectValue placeholder="Select scope" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="SELECTED">Selected Brands</SelectItem>
-                <SelectItem value="ALL">All Products</SelectItem>
-              </SelectContent>
-            </Select>
+      {loading ? (
+        <p className="py-10 text-center text-sm text-[#6B5E57]">Loading…</p>
+      ) : loadFailed ? null : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="sale-name" className={ds.label}>Name</label>
+              <input
+                id="sale-name"
+                className={ds.input}
+                placeholder="Winter Sale"
+                maxLength={120}
+                value={form.name}
+                aria-invalid={!!errors.name}
+                onChange={(e) => update({ name: e.target.value })}
+              />
+              {errors.name && <p className={ds.error}>{errors.name}</p>}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="sale-discount" className={ds.label}>Discount (%)</label>
+              <input
+                id="sale-discount"
+                inputMode="numeric"
+                className={ds.input}
+                placeholder="20"
+                value={form.discountPercent}
+                aria-invalid={!!errors.discountPercent}
+                onChange={(e) => update({ discountPercent: e.target.value })}
+              />
+              {errors.discountPercent && <p className={ds.error}>{errors.discountPercent}</p>}
+            </div>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-market">Market</FieldLabel>
-            <input
-              id="sale-market"
-              className={ds.input}
-              placeholder="PK"
-              value={form.market}
-              onChange={(e) => update("market", e.target.value)}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="sale-description" className={ds.label}>
+              Description <span className={ds.hint}>Optional</span>
+            </label>
+            <textarea
+              id="sale-description"
+              className={cn(ds.textarea, "min-h-20")}
+              maxLength={2000}
+              value={form.description}
+              onChange={(e) => update({ description: e.target.value })}
             />
           </div>
-        </div>
 
-        {/* Searchable Multi-Select Brands */}
-        {form.appliesTo === "SELECTED" && (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel htmlFor="sale-brand-search">
-                Brands ({form.brandIds.length} selected)
-              </FieldLabel>
-              {form.brandIds.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="sale-starts" className={ds.label}>Starts</label>
+              <input
+                id="sale-starts"
+                type="datetime-local"
+                className={ds.input}
+                value={form.startsAt}
+                aria-invalid={!!errors.startsAt}
+                onChange={(e) => update({ startsAt: e.target.value })}
+              />
+              {errors.startsAt && <p className={ds.error}>{errors.startsAt}</p>}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="sale-ends" className={ds.label}>Ends</label>
+              <input
+                id="sale-ends"
+                type="datetime-local"
+                className={ds.input}
+                value={form.endsAt}
+                aria-invalid={!!errors.endsAt}
+                onChange={(e) => update({ endsAt: e.target.value })}
+              />
+              {errors.endsAt && <p className={ds.error}>{errors.endsAt}</p>}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className={ds.label}>Image <span className={ds.hint}>Optional. Shown on the storefront sale page.</span></span>
+            {preview && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={preview} alt="" className="h-32 w-full rounded-lg object-cover" />
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={cn(ds.btn, ds.ghost)}
+                disabled={uploading}
+                onClick={() => fileRef.current?.click()}
+              >
+                <ImagePlus className="h-4 w-4" />
+                {uploading ? "Uploading…" : form.imageKey ? "Change image" : "Upload image"}
+              </button>
+              {form.imageKey && !uploading && (
                 <button
                   type="button"
-                  onClick={() => update("brandIds", [])}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#6B5E57] underline hover:text-[#1F1A17]"
+                  className={cn(ds.btn, ds.ghost)}
+                  onClick={() => update({ imageKey: null, image: null })}
                 >
-                  Clear all
+                  Remove
                 </button>
               )}
             </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              aria-label="Sale image"
+              onChange={(e) => upload(e.target.files?.[0])}
+            />
+          </div>
 
-            {/* Optional: filter/add brands from a specific approved seller */}
-            {approvedSellers.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <span className="text-xs text-[#6B5E57]">
-                  Quick-add from approved seller (optional)
-                </span>
-                <Select
-                  value={form.sellerId}
-                  onValueChange={handleSellerQuickSelect}
+          <div className="flex flex-col gap-1.5">
+            <span className={ds.label}>What is on sale</span>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="What is on sale">
+              {(["SELECTED", "ALL"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={form.appliesTo === v}
+                  onClick={() => update({ appliesTo: v })}
+                  className={cn(ds.btn, form.appliesTo === v ? ds.primary : ds.ghost)}
                 >
-                  <SelectTrigger className={selectClass}>
-                    <SelectValue placeholder="Choose a seller to add its brand" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {approvedSellers.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {/* Selected Brand Chips (Add / Remove) */}
-            {form.brandIds.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#EADFD8] bg-[#FAF7F5] p-2">
-                {form.brandIds.map((id) => {
-                  const brand = brandMap.get(id);
-                  return (
-                    <span
-                      key={id}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#1F1A17] px-3 py-1 text-xs font-medium text-white"
-                    >
-                      <span>{brand?.name ?? id}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeBrand(id)}
-                        aria-label={`Remove ${brand?.name ?? id}`}
-                        className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-white/80 hover:bg-white/20 hover:text-white"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Search Input + Scrollable Results List */}
-            <div className="relative">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B5E57]" />
-                <input
-                  id="sale-brand-search"
-                  type="text"
-                  className={`${ds.input} pl-9`}
-                  placeholder="Search brand by name..."
-                  value={brandSearch}
-                  onFocus={() => setDropdownOpen(true)}
-                  onChange={(e) => {
-                    setBrandSearch(e.target.value);
-                    setDropdownOpen(true);
-                  }}
-                />
-              </div>
-
-              {dropdownOpen && (
-                <div className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-[#EADFD8] bg-white shadow-sm">
-                  {filteredBrands.length === 0 ? (
-                    <div className="flex items-center justify-between px-3 py-2.5 text-xs text-[#6B5E57]">
-                      <span>No matching brands found</span>
-                      <button
-                        type="button"
-                        onClick={() => setDropdownOpen(false)}
-                        className="cursor-pointer border-0 bg-transparent font-medium text-[#1F1A17] underline"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  ) : (
-                    filteredBrands.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => addBrand(b.id)}
-                        className="flex w-full cursor-pointer items-center justify-between border-0 border-b border-[#F3ECE7] bg-transparent px-3 py-2 text-left text-sm last:border-b-0 hover:bg-[#FBEDE6]"
-                      >
-                        <span className="font-medium text-[#1F1A17]">
-                          {b.name}
-                        </span>
-                        {b.sellerName && b.sellerName !== b.name && (
-                          <span className="text-xs text-[#6B5E57]">
-                            {b.sellerName}
-                          </span>
-                        )}
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
+                  {v === "ALL" ? "Everything" : "Only what I choose"}
+                </button>
+              ))}
             </div>
-
-            <FieldError>{errors.brandIds}</FieldError>
-          </div>
-        )}
-
-        {/* Start & End Date */}
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-starts-at">Starts At</FieldLabel>
-            <input
-              id="sale-starts-at"
-              type="datetime-local"
-              className={ds.input}
-              value={form.startsAt}
-              onChange={(e) => update("startsAt", e.target.value)}
-              aria-invalid={!!errors.startsAt}
-            />
-            <FieldError>{errors.startsAt}</FieldError>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <FieldLabel htmlFor="sale-ends-at">Ends At</FieldLabel>
-            <input
-              id="sale-ends-at"
-              type="datetime-local"
-              className={ds.input}
-              value={form.endsAt}
-              onChange={(e) => update("endsAt", e.target.value)}
-              aria-invalid={!!errors.endsAt}
-            />
-            <FieldError>{errors.endsAt}</FieldError>
-          </div>
-        </div>
+          {form.appliesTo === "SELECTED" && (
+            <>
+              <SalePicker
+                label="Brands"
+                placeholder="Search by vendor or brand"
+                selected={form.brands}
+                search={salePickers.brands}
+                onChange={(brands) => update({ brands })}
+              />
+              <SalePicker
+                label="Categories (with their sub-categories)"
+                placeholder="Search categories"
+                selected={form.categories}
+                search={salePickers.categories}
+                onChange={(categories) => update({ categories })}
+              />
+              <SalePicker
+                label="Products"
+                placeholder="Search products"
+                selected={form.products}
+                search={salePickers.products}
+                onChange={(products) => update({ products })}
+              />
+              {errors.picked && <p role="alert" className={ds.error}>{errors.picked}</p>}
+            </>
+          )}
 
-        {/* Footer Actions */}
-        <div className="mt-2 flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="h-10 cursor-pointer rounded-lg border border-[#EADFD8] bg-white px-4 text-sm font-medium text-[#1F1A17] hover:bg-[#FAF7F5] disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <Button
-            type="submit"
-            disabled={saving}
-            // className="h-10 cursor-pointer rounded-lg border-0 bg-[#1F1A17] px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : sale ? "Update Sale" : "Create Sale"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+          <div className="mt-2 flex justify-end gap-2.5">
+            <button type="button" className={cn(ds.btn, ds.ghost)} disabled={saving} onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className={cn(ds.btn, ds.primary)} disabled={saving || uploading}>
+              {saving ? "Saving…" : "Save sale"}
+            </button>
+          </div>
+        </>
+      )}
+    </form>
   );
 }

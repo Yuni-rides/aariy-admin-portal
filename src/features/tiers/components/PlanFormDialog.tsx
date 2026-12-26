@@ -20,7 +20,8 @@ type PlanFormDialogProps = {
   /** Vendors whose access changes on save. */
   vendorCount: number;
   onClose: () => void;
-  onSave: (dto: SavePlanDto) => void;
+  /** Returns an error to show in the form, or null when saved. */
+  onSave: (dto: SavePlanDto) => Promise<string | null>;
 };
 
 /** Everything about one plan in one place: price, portal access, services. */
@@ -40,10 +41,12 @@ function PlanForm({ plan, vendorCount, onClose, onSave }: PlanFormDialogProps & 
   const [access, setAccess] = useState(plan.access);
   const [services, setServices] = useState(plan.services.join("\n"));
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const accessChanged = access.join() !== plan.access.join();
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const amount = isFree ? 0 : parseAmount(price);
     if (amount === null) {
@@ -52,7 +55,11 @@ function PlanForm({ plan, vendorCount, onClose, onSave }: PlanFormDialogProps & 
       return;
     }
     const lines = services.split("\n").map((s) => s.trim()).filter(Boolean);
-    onSave({ price: amount, description: description.trim(), access, services: Array.from(new Set(lines)) });
+    setSaving(true);
+    setSaveError(
+      await onSave({ price: amount, description: description.trim(), access, services: Array.from(new Set(lines)) }),
+    );
+    setSaving(false);
   };
 
   return (
@@ -143,6 +150,9 @@ function PlanForm({ plan, vendorCount, onClose, onSave }: PlanFormDialogProps & 
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
+        {saveError && (
+          <p role="alert" className="w-full rounded-[10px] bg-[#FDE5E5] px-3 py-2 text-[13px] text-[#A12A2A]">{saveError}</p>
+        )}
         {accessChanged && vendorCount > 0 && (
           <p className="mr-auto text-[13px] text-[#8A5A00]" role="status">
             Access changes now for {vendorsText(vendorCount)}
@@ -151,7 +161,9 @@ function PlanForm({ plan, vendorCount, onClose, onSave }: PlanFormDialogProps & 
         <Button type="button" variant="secondary" className="min-h-11 cursor-pointer rounded-[10px]" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11 cursor-pointer rounded-[10px]">Save plan</Button>
+        <Button type="submit" disabled={saving} className="min-h-11 cursor-pointer rounded-[10px]">
+          {saving ? "Saving…" : "Save plan"}
+        </Button>
       </div>
     </form>
   );

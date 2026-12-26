@@ -18,8 +18,9 @@ type ChangePlanDialogProps = {
   vendor: VendorPlan | null;
   plans: Plan[];
   onClose: () => void;
-  onSave: (dto: RecordPaymentDto) => void;
-  onMoveToFree: () => void;
+  /** Both return an error to show in the form, or null when saved. */
+  onSave: (dto: RecordPaymentDto) => Promise<string | null>;
+  onMoveToFree: () => Promise<string | null>;
 };
 
 /**
@@ -53,6 +54,8 @@ function ChangePlanForm({
   const [reference, setReference] = useState("");
   const [paidOn, setPaidOn] = useState(todayIso());
   const [errors, setErrors] = useState<{ amount?: string; paidOn?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const choosePlan = (id: PlanId) => {
     setPlanId(id);
@@ -68,10 +71,16 @@ function ChangePlanForm({
   const parsed = parseAmount(amount);
   const toFree = planId === "FREE";
 
+  const run = async (save: () => Promise<string | null>) => {
+    setSaving(true);
+    setSaveError(await save());
+    setSaving(false);
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (toFree) {
-      onMoveToFree();
+      run(onMoveToFree);
       return;
     }
     const next: typeof errors = {};
@@ -80,7 +89,7 @@ function ChangePlanForm({
     else if (paidOn > todayIso()) next.paidOn = "The date can't be in the future";
     setErrors(next);
     if (parsed === null || next.paidOn) return;
-    onSave({ planId, amount: parsed, method, reference: reference.trim() || undefined, paidOn });
+    run(() => onSave({ planId, amount: parsed, method, reference: reference.trim() || undefined, paidOn }));
   };
 
   return (
@@ -181,12 +190,16 @@ function ChangePlanForm({
         )}
       </div>
 
+      {saveError && (
+        <p role="alert" className="rounded-[10px] bg-[#FDE5E5] px-3 py-2 text-[13px] text-[#A12A2A]">{saveError}</p>
+      )}
+
       <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
         <Button type="button" variant="secondary" className="min-h-11 cursor-pointer rounded-[10px]" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11 cursor-pointer rounded-[10px]">
-          {toFree ? "Move to Free" : "Record payment"}
+        <Button type="submit" disabled={saving} className="min-h-11 cursor-pointer rounded-[10px]">
+          {saving ? "Saving…" : toFree ? "Move to Free" : "Record payment"}
         </Button>
       </div>
     </form>

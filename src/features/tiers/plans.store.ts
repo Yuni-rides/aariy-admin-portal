@@ -1,53 +1,101 @@
 import { create } from "zustand";
-import { PLANS_MOCK, VENDOR_PLANS_MOCK } from "./plans.mock";
-import { daysLeft, nextPeriod } from "./plans.helpers";
-import { Plan, PlanId, RecordPaymentDto, SavePlanDto, VendorPlan } from "./plans.types";
+import { apiErrorMessage } from "@/shared/helpers/apiError";
+import { PlansApi } from "./plans.api";
+import { Plan, PlanId, RecordPaymentDto, SavePlanDto, VendorPlan, VendorPlanQuery } from "./plans.types";
+
+export const VENDORS_PER_PAGE = 20;
+
+type PaymentResult = { error: string | null; periodEnd: string };
 
 type PlansStore = {
   plans: Plan[];
+  /** One page of vendors, those who need to pay first. */
   vendorPlans: VendorPlan[];
-  updatePlan: (id: PlanId, dto: SavePlanDto) => void;
-  moveToFree: (vendorId: string) => void;
-  recordPayment: (vendorId: string, dto: RecordPaymentDto) => void;
+  total: number;
+  /** Every vendor whose paid month is over, whatever the filters. */
+  dueCount: number;
+  plansLoading: boolean;
+  vendorsLoading: boolean;
+  error: string | null;
+
+  fetchPlans: () => Promise<void>;
+  /** Without a query: the last one again. */
+  fetchVendors: (query?: VendorPlanQuery) => Promise<void>;
+  /** These return an error to show, or null when saved. */
+  updatePlan: (id: PlanId, dto: SavePlanDto) => Promise<string | null>;
+  moveToFree: (vendorId: string) => Promise<string | null>;
+  recordPayment: (vendorId: string, dto: RecordPaymentDto) => Promise<PaymentResult>;
 };
 
-/** UI only for now: everything stays in memory and resets on reload. */
-export const usePlansStore = create<PlansStore>((set) => ({
-  // TODO(api): load plans and vendor plans from the backend.
-  plans: PLANS_MOCK,
-  vendorPlans: VENDOR_PLANS_MOCK,
+let lastQuery: VendorPlanQuery = { page: 1, limit: VENDORS_PER_PAGE };
+let lastRequest = 0;
 
-  // TODO(api): save the plan. Access applies right away and the vendor portal's backend must enforce it;
-  // the price applies from each vendor's next payment.
-  updatePlan: (id, dto) =>
-    set((s) => ({ plans: s.plans.map((p) => (p.id === id ? { ...p, ...dto } : p)) })),
+export const usePlansStore = create<PlansStore>((set, get) => {
+  const refresh = () => Promise.all([get().fetchPlans(), get().fetchVendors()]);
 
-  // TODO(api): end the paid plan today. Payments stay in the history.
-  moveToFree: (vendorId) =>
-    set((s) => ({
-      vendorPlans: s.vendorPlans.map((v) =>
-        v.vendorId === vendorId ? { ...v, planId: "FREE", periodStart: null, periodEnd: null } : v,
-      ),
-    })),
+  return {
+    plans: [],
+    vendorPlans: [],
+    total: 0,
+    dueCount: 0,
+    plansLoading: false,
+    vendorsLoading: false,
+    error: null,
 
-  // TODO(api): record the payment. The backend should work out the period and expire it itself.
-  recordPayment: (vendorId, dto) =>
-    set((s) => ({
-      vendorPlans: s.vendorPlans.map((v) => {
-        if (v.vendorId !== vendorId) return v;
-        const { start, end } = nextPeriod(v, dto.planId);
-        const early = v.planId === dto.planId && !!v.periodEnd && daysLeft(v.periodEnd) >= 0;
-        return {
-          ...v,
-          planId: dto.planId,
-          // Paid early: keep the running month's start and move the end.
-          periodStart: early ? v.periodStart : start,
-          periodEnd: end,
-          payments: [
-            { ...dto, id: `pay-${vendorId}-${v.payments.length + 1}`, periodStart: start, periodEnd: end },
-            ...v.payments,
-          ],
-        };
-      }),
-    })),
-}));
+    fetchPlans: async () => {
+      set({ plansLoading: true, error: null });
+      try {
+        set({ plans: await PlansApi.getPlans() });
+      } catch (err) {
+        set({ error: apiErrorMessage(err, "Could not load the plans") });
+      } finally {
+        set({ plansLoading: false });
+      }
+    },
+
+    fetchVendors: async (query = lastQuery) => {
+      lastQuery = query;
+      const request = ++lastRequest;
+      set({ vendorsLoading: true, error: null });
+      try {
+        const { vendors, total, dueCount } = await PlansApi.getVendors(query);
+        // A slower answer to an older search must not replace the newest one.
+        if (request === lastRequest) set({ vendorPlans: vendors, total, dueCount });
+      } catch (err) {
+        if (request === lastRequest) set({ error: apiErrorMessage(err, "Could not load the vendors") });
+      } finally {
+        if (request === lastRequest) set({ vendorsLoading: false });
+      }
+    },
+
+    updatePlan: async (id, dto) => {
+      try {
+        await PlansApi.updatePlan(id, dto);
+        await refresh();
+        return null;
+      } catch (err) {
+        return apiErrorMessage(err, "Could not save the plan");
+      }
+    },
+
+    moveToFree: async (vendorId) => {
+      try {
+        await PlansApi.moveToFree(vendorId);
+        await refresh();
+        return null;
+      } catch (err) {
+        return apiErrorMessage(err, "Could not move this vendor to Free");
+      }
+    },
+
+    recordPayment: async (vendorId, dto) => {
+      try {
+        const periodEnd = await PlansApi.recordPayment(vendorId, dto);
+        await refresh();
+        return { error: null, periodEnd };
+      } catch (err) {
+        return { error: apiErrorMessage(err, "Could not record the payment"), periodEnd: "" };
+      }
+    },
+  };
+});

@@ -5,104 +5,58 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Switch } from "@/components/ui/Switch";
 import { toast } from "@/hooks/useToast";
-import { useCategoriesStore } from "@/features/categories/categories.store";
-import { formatCategoryPath, getCategoryPath } from "@/features/categories/categories.helpers";
-import { useSellersStore } from "@/features/sellers/sellers.store";
-import { SELLERS_MOCK } from "@/features/dashboard/dashboard.mock";
+import { categoryPathOptions } from "@/features/categories/categories.helpers";
 import { useTiersStore } from "../tiers.store";
-import { CommissionTarget, Dated, TaxBase } from "../tiers.types";
-import {
-  currentRate,
-  formatDay,
-  formatRate,
-  ownRates,
-  plannedRate,
-  targetName,
-  taxBaseMap,
-  taxRates,
-  todayIso,
-} from "../tiers.helpers";
+import { CommissionTarget, Dated, RateDto, Result } from "../tiers.types";
+import { currentRate, formatRate, ownRates, plannedRate, scopeLabelMap, targetName } from "../tiers.helpers";
 import { PayoutExample } from "./PayoutExample";
+import { PendingChanges } from "./PendingChanges";
 import { RateDialog, RateDialogState } from "./RateDialog";
+import { RateHistory } from "./RateHistory";
+import { Planned, RateRow } from "./RateRow";
+import { SalesTaxCard } from "./SalesTaxCard";
 
-const TAX_BASES: TaxBase[] = ["COMMISSION", "PRODUCT"];
-const HISTORY_PREVIEW = 5;
+export type Confirming = { title: string; description: string; label: string; run: () => Promise<Result> };
 
-type Confirming = { title: string; description: string; label: string; run: () => void };
+type CommissionTaxTabProps = { canManage: boolean; canApprove: boolean };
 
-/** "12% from 1 Jan 2027 · Cancel change" under a rate that is about to change. */
-function Planned({ rate, canManage, onCancel }: { rate: Dated | null; canManage: boolean; onCancel: () => void }) {
-  if (!rate) return null;
-  return (
-    <p className="text-[13px] text-[#8A5A00]">
-      {rate.rateBps ? formatRate(rate.rateBps) : "Off"} from {formatDay(rate.effectiveFrom)}
-      {canManage && (
-        <button
-          type="button"
-          className="ml-1 cursor-pointer px-1 py-1 font-medium text-primary underline-offset-2 hover:underline"
-          onClick={onCancel}
-        >
-          Cancel change
-        </button>
-      )}
-    </p>
-  );
-}
-
-/** Default commission, the vendors and categories that differ, and sales tax. */
-export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
-  const {
-    commissionRules,
-    taxes,
-    changes,
-    fetchTiers,
-    saveCommission,
-    removeCommission,
-    cancelCommissionChange,
-    saveTax,
-    cancelTaxChange,
-  } = useTiersStore();
-  const { categories, fetchCategories } = useCategoriesStore();
-  const storeSellers = useSellersStore((s) => s.sellers);
+/** Default commission, the vendors and categories that differ, sales tax, and what waits for approval. */
+export function CommissionTaxTab({ canManage, canApprove }: CommissionTaxTabProps) {
+  const store = useTiersStore();
+  const { commissionRules, vendors, categories, loaded, loading, saving, error } = store;
+  const { fetchTiers, fetchOptions, saveCommission, removeRule } = store;
   const [dialog, setDialog] = useState<RateDialogState | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
-  const [allHistory, setAllHistory] = useState(false);
 
   useEffect(() => {
     fetchTiers();
-    fetchCategories();
-  }, [fetchTiers, fetchCategories]);
+    fetchOptions();
+  }, [fetchTiers, fetchOptions]);
 
   const defaults = commissionRules.filter((r) => r.scope === "DEFAULT");
   const defaultRate = currentRate(defaults);
+  const defaultPlanned = plannedRate(defaults);
   const own = useMemo(() => ownRates(commissionRules), [commissionRules]);
-
-  /** Vendors who can sell, plus any that already have their own rate. */
-  const sellerOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    (storeSellers.length ? storeSellers : SELLERS_MOCK)
-      .filter((s) => s.status === "APPROVED")
-      .forEach((s) => map.set(s.id, s.name));
-    own.forEach(({ target }) => {
-      if (target.scope === "SELLER" && target.sellerId) map.set(target.sellerId, target.sellerName ?? "—");
-    });
-    return Array.from(map, ([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [storeSellers, own]);
-
-  const categoryOptions = useMemo(
-    () =>
-      categories
-        .map((c) => ({ value: c.id, label: formatCategoryPath(getCategoryPath(categories, c.id)) }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [categories],
+  const sellerOptions = useMemo(
+    () => vendors.map((v) => ({ value: v.id, label: v.name })).sort((a, b) => a.label.localeCompare(b.label)),
+    [vendors],
   );
+  const categoryOptions = useMemo(() => categoryPathOptions(categories), [categories]);
 
-  const done = (title: string) => {
-    toast({ title });
-    setDialog(null);
+  /** Tells the admin how it went; the server's message says when a second person has to approve. */
+  const finish = (res: Result) => {
+    toast({ title: res.message, ...(res.success ? {} : { variant: "destructive" as const }) });
     setConfirming(null);
+  };
+
+  /** For the rate form: closes it when saved, else hands back the error. */
+  const saveFrom = async (run: () => Promise<Result>) => {
+    const res = await run();
+    if (!res.success) return res.message;
+    toast({ title: res.message });
+    setDialog(null);
+    return null;
   };
 
   const editCommission = (target: CommissionTarget, current: Dated | null, planned: Dated | null) =>
@@ -111,16 +65,12 @@ export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
       title: target.scope === "DEFAULT" ? "Change default commission" : `Change rate for ${targetName(target)}`,
       current,
       planned,
-      onSave: (dto) => {
-        // Keep only who it is for; the old rate's dates and id stay behind.
-        const { scope, sellerId, sellerName, categoryId, categoryName } = target;
-        saveCommission({ scope, sellerId, sellerName, categoryId, categoryName }, dto);
-        done("Commission saved");
-      },
+      onSave: (dto: RateDto) =>
+        saveFrom(() => saveCommission({ scope: target.scope, subject: target.subject }, dto)),
     });
 
   const addRate = () => {
-    const taken = new Set(own.map((o) => o.target.sellerId ?? o.target.categoryId));
+    const taken = new Set(own.map((o) => o.target.subject?.id));
     setDialog({
       key: "new",
       title: "Add a different rate",
@@ -129,35 +79,37 @@ export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
         sellers: sellerOptions.filter((o) => !taken.has(o.value)),
         categories: categoryOptions.filter((o) => !taken.has(o.value)),
       },
-      onSave: (dto, target) => {
-        if (!target) return;
-        saveCommission(target, dto);
-        done(`Rate added for ${targetName(target)}`);
-      },
+      onSave: (dto, target) => (target ? saveFrom(() => saveCommission(target, dto)) : Promise.resolve(null)),
     });
   };
 
-  const editTax = (base: TaxBase) => {
-    const list = taxRates(taxes, base);
-    setDialog({
-      key: `tax-${base}`,
-      title: taxBaseMap[base].name,
-      hint: `${taxBaseMap[base].hint}. Confirm the rate with your tax adviser.`,
-      current: currentRate(list),
-      planned: plannedRate(list),
-      aboveZero: true,
-      onSave: (dto) => {
-        saveTax(base, dto);
-        done("Sales tax saved");
-      },
-    });
-  };
-
-  const history = allHistory ? changes : changes.slice(0, HISTORY_PREVIEW);
+  if (!loaded) {
+    return (
+      <Card className="flex flex-col items-center gap-3 rounded-2xl p-8 text-sm shadow-none">
+        {loading || !error ? (
+          "Loading…"
+        ) : (
+          <>
+            <p role="alert">{error}</p>
+            <Button variant="secondary" onClick={fetchTiers}>
+              Try again
+            </Button>
+          </>
+        )}
+      </Card>
+    );
+  }
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-3">
       <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
+        {error && (
+          <p role="alert" className="rounded-[10px] bg-[#FDE5E5] px-4 py-3 text-sm text-[#A12A2A]">
+            {error}
+          </p>
+        )}
+        <PendingChanges canManage={canManage} canApprove={canApprove} />
+
         <Card className="flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 shadow-none">
           <div>
             <h2 className="text-[15px] font-semibold">Default commission</h2>
@@ -168,20 +120,19 @@ export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
               {defaultRate ? formatRate(defaultRate.rateBps) : "Not set"}
             </p>
             <Planned
-              rate={plannedRate(defaults)}
-              canManage={canManage}
-              onCancel={() => {
-                const planned = plannedRate(defaults);
-                if (planned) cancelCommissionChange(planned);
-                done("Change cancelled");
-              }}
+              rate={defaultPlanned}
+              onCancel={
+                canManage && defaultPlanned
+                  ? async () => finish(await removeRule("commission", defaultPlanned.id))
+                  : undefined
+              }
             />
           </div>
           {canManage && (
             <Button
               variant="secondary"
               className="min-h-11 cursor-pointer rounded-[10px]"
-              onClick={() => editCommission({ scope: "DEFAULT" }, defaultRate, plannedRate(defaults))}
+              onClick={() => editCommission({ scope: "DEFAULT", subject: null }, defaultRate, defaultPlanned)}
             >
               Change rate
             </Button>
@@ -207,151 +158,47 @@ export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
           ) : (
             <ul>
               {own.map(({ key, target, current, planned }) => (
-                <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3 first:border-0">
-                  <div className="min-w-[140px] flex-1">
-                    <p className="text-sm font-medium">{targetName(target)}</p>
-                    <p className="text-[13px] text-muted-foreground">
-                      {target.scope === "SELLER" ? "Vendor" : "Category"}
-                      {current && `, since ${formatDay(current.effectiveFrom)}`}
-                    </p>
-                    <Planned
-                      rate={planned}
-                      canManage={canManage}
-                      onCancel={() => {
-                        if (planned) cancelCommissionChange(planned);
-                        done("Change cancelled");
-                      }}
-                    />
-                  </div>
-                  <span className="text-lg font-semibold tabular-nums">
-                    {current ? formatRate(current.rateBps) : <span className="text-sm font-normal text-muted-foreground">Not started</span>}
-                  </span>
-                  {canManage && (
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="min-h-10 cursor-pointer rounded-[10px]"
-                        aria-label={`Change rate for ${targetName(target)}`}
-                        onClick={() => editCommission(target, current, planned)}
-                      >
-                        Change
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="min-h-10 cursor-pointer rounded-[10px] text-destructive"
-                        aria-label={`Remove rate for ${targetName(target)}`}
-                        onClick={() =>
-                          setConfirming({
-                            title: `Remove ${targetName(target)}'s rate?`,
-                            description: `New orders from today use the ${
-                              target.scope === "SELLER" ? "category or default" : "default"
-                            } rate. Old orders don't change.`,
-                            label: "Remove rate",
-                            run: () => {
-                              removeCommission(target);
-                              done("Rate removed");
-                            },
-                          })
+                <RateRow
+                  key={key}
+                  name={targetName(target)}
+                  hint={scopeLabelMap[target.scope]}
+                  current={current}
+                  planned={planned}
+                  actions={
+                    canManage
+                      ? {
+                          onChange: () => editCommission(target, current, planned),
+                          onCancelPlanned: async () =>
+                            planned && finish(await removeRule("commission", planned.id)),
+                          onRemove: () =>
+                            current &&
+                            setConfirming({
+                              title: `Remove ${targetName(target)}'s rate?`,
+                              description: `After a second person approves it, new orders use the ${
+                                target.scope === "SELLER" ? "category or default" : "default"
+                              } rate. Old orders don't change.`,
+                              label: "Remove rate",
+                              run: () => removeRule("commission", current.id),
+                            }),
                         }
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  )}
-                </li>
+                      : undefined
+                  }
+                />
               ))}
             </ul>
           )}
         </Card>
 
-        <Card className="rounded-2xl p-5 shadow-none">
-          <h2 className="text-[15px] font-semibold">Sales tax</h2>
-          <p className="mb-2 text-[13px] text-muted-foreground">Turn each one on when you need it.</p>
-          <ul>
-            {TAX_BASES.map((base) => {
-              const list = taxRates(taxes, base);
-              const current = currentRate(list);
-              const planned = plannedRate(list);
-              const on = !!current?.rateBps;
-              const { name, hint } = taxBaseMap[base];
-              return (
-                <li key={base} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3 first:border-0">
-                  <div className="min-w-[160px] flex-1">
-                    <p className="text-sm font-medium">{name}</p>
-                    <p className="text-[13px] text-muted-foreground">{hint}</p>
-                    <Planned
-                      rate={planned}
-                      canManage={canManage}
-                      onCancel={() => {
-                        if (planned) cancelTaxChange(planned);
-                        done("Change cancelled");
-                      }}
-                    />
-                  </div>
-                  {on && <span className="text-lg font-semibold tabular-nums">{formatRate(current!.rateBps)}</span>}
-                  {on && canManage && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="min-h-10 cursor-pointer rounded-[10px]"
-                      aria-label={`Change ${name.toLowerCase()}`}
-                      onClick={() => editTax(base)}
-                    >
-                      Change
-                    </Button>
-                  )}
-                  <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
-                    <Switch
-                      checked={on}
-                      disabled={!canManage}
-                      aria-label={name}
-                      onCheckedChange={(next) =>
-                        next
-                          ? editTax(base)
-                          : setConfirming({
-                              title: `Turn off ${name.toLowerCase()}?`,
-                              description: "New orders from today won't have this tax. Old orders don't change.",
-                              label: "Turn off",
-                              run: () => {
-                                saveTax(base, { rateBps: 0, effectiveFrom: todayIso() });
-                                done(`${name} is off`);
-                              },
-                            })
-                      }
-                    />
-                    {on ? "On" : "Off"}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+        <SalesTaxCard
+          canManage={canManage}
+          sellerOptions={sellerOptions}
+          openForm={setDialog}
+          saveFrom={saveFrom}
+          confirm={setConfirming}
+          finish={finish}
+        />
 
-        <Card className="rounded-2xl p-5 shadow-none">
-          <h2 className="mb-1 text-[15px] font-semibold">Change history</h2>
-          <ul className="text-sm">
-            {history.map((c) => (
-              <li key={c.id} className="flex flex-wrap justify-between gap-x-4 border-t py-2.5 first:border-0">
-                <span>{c.text}</span>
-                <span className="text-[13px] text-muted-foreground">
-                  {c.by},{" "}
-                  {new Date(c.at).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" })}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {changes.length > HISTORY_PREVIEW && (
-            <button
-              type="button"
-              className="mt-1 min-h-10 cursor-pointer text-sm font-medium text-primary hover:underline"
-              onClick={() => setAllHistory((v) => !v)}
-            >
-              {allHistory ? "Show less" : `Show all ${changes.length}`}
-            </button>
-          )}
-        </Card>
+        <RateHistory />
       </div>
 
       <PayoutExample sellers={sellerOptions} categories={categories} categoryOptions={categoryOptions} />
@@ -363,8 +210,9 @@ export function CommissionTaxTab({ canManage }: { canManage: boolean }) {
         description={confirming?.description}
         confirmLabel={confirming?.label}
         destructive
+        loading={saving}
         onClose={() => setConfirming(null)}
-        onConfirm={() => confirming?.run()}
+        onConfirm={async () => confirming && finish(await confirming.run())}
       />
     </div>
   );

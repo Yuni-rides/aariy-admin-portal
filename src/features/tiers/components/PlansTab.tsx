@@ -1,20 +1,41 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { Plan } from "../plans.types";
-import { currentPlanId, formatPkr, PORTAL_MODULES, vendorsText } from "../plans.helpers";
+import { formatPkr, PORTAL_MODULES, vendorsText } from "../plans.helpers";
 import { usePlansStore } from "../plans.store";
 import { PlanFormDialog } from "./PlanFormDialog";
 
 /** The four plans side by side: price, portal access and what Aariy does. */
 export function PlansTab({ canManage }: { canManage: boolean }) {
-  const { plans, vendorPlans, updatePlan } = usePlansStore();
+  const { plans, plansLoading, error, fetchPlans, updatePlan } = usePlansStore();
   const [editing, setEditing] = useState<Plan | null>(null);
+
+  useEffect(() => {
+    fetchPlans();
+  }, [fetchPlans]);
+
+  if (!plans.length) {
+    return (
+      <Card className="flex flex-col items-center gap-3 rounded-2xl p-8 text-sm shadow-none">
+        {plansLoading || !error ? (
+          "Loading…"
+        ) : (
+          <>
+            <p role="alert">{error}</p>
+            <Button variant="secondary" onClick={fetchPlans}>
+              Try again
+            </Button>
+          </>
+        )}
+      </Card>
+    );
+  }
 
   return (
     <>
@@ -25,7 +46,7 @@ export function PlansTab({ canManage }: { canManage: boolean }) {
               <div className="flex items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold">{p.name}</h2>
                 <span className="text-[13px] text-muted-foreground">
-                  {vendorsText(vendorPlans.filter((v) => v.planId === p.id).length)}
+                  {vendorsText(p.vendorCount)}
                 </span>
               </div>
               <p className="mt-2">
@@ -84,13 +105,15 @@ export function PlansTab({ canManage }: { canManage: boolean }) {
 
       <PlanFormDialog
         plan={editing}
-        vendorCount={editing ? vendorPlans.filter((v) => currentPlanId(v) === editing.id).length : 0}
+        vendorCount={editing?.activeCount ?? 0}
         onClose={() => setEditing(null)}
-        onSave={(dto) => {
-          if (!editing) return;
-          updatePlan(editing.id, dto);
+        onSave={async (dto) => {
+          if (!editing) return null;
+          const failed = await updatePlan(editing.id, dto);
+          if (failed) return failed;
           toast({ title: `${editing.name} plan saved` });
           setEditing(null);
+          return null;
         }}
       />
     </>

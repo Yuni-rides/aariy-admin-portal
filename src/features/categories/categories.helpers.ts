@@ -59,7 +59,8 @@ export function getCategoryPath(list: Category[], id: string): Category[] {
 
 
 
-const toFlatList = (list: Category[]): Category[] => {
+/** Every category of a nested tree (or an already flat list), parents before children. */
+export const toFlatList = (list: Category[]): Category[] => {
   const map = new Map<string, Category>();
   const walk = (nodes: Category[]) => {
     for (const node of nodes) {
@@ -213,3 +214,11 @@ export const flattenCategories = (
 
   return result;
 };
+
+/** Select / picker options of the whole tree: "Women › Clothing › Kurta", A to Z. */
+export function categoryPathOptions(list: Category[]): { value: string; label: string }[] {
+  const flat = toFlatList(list);
+  return flat
+    .map((c) => ({ value: c.id, label: formatCategoryPath(getCategoryPath(flat, c.id)) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}

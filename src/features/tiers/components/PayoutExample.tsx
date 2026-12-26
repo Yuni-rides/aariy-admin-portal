@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { Category } from "@/features/categories/categories.types";
 import { formatPkr, parseAmount } from "../plans.helpers";
-import { currentRate, formatRate, payoutExample, resolveCommission, targetName, taxRates } from "../tiers.helpers";
+import { formatRate, payoutExample, resolveCommission, resolveTax, targetName } from "../tiers.helpers";
 import { useTiersStore } from "../tiers.store";
 
 const ANY = "__any__";
@@ -36,8 +36,8 @@ export function PayoutExample({ sellers, categories, categoryOptions }: PayoutEx
     [commissionRules, categories, seller, category],
   );
   const amount = parseAmount(price);
-  const commissionTaxBps = currentRate(taxRates(taxes, "COMMISSION"))?.rateBps ?? 0;
-  const productTaxBps = currentRate(taxRates(taxes, "PRODUCT"))?.rateBps ?? 0;
+  const commissionTaxBps = resolveTax(taxes, "COMMISSION", seller === ANY ? null : seller);
+  const productTaxBps = resolveTax(taxes, "GOODS", seller === ANY ? null : seller);
   const sum = amount === null ? null : payoutExample(amount, rule?.rateBps ?? 0, commissionTaxBps, productTaxBps);
 
   const row = (label: string, value: string, note?: string) => (

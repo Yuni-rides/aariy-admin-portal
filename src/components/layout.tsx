@@ -56,7 +56,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Orders", icon: ShoppingBag, href: "/orders", ready: true, access: "orders.view" },
   { label: "Tier Management", icon: Layers, href: "/tiers", ready: true, access: "tiers.view" },
     { label: "Country", icon: Package, href: "/country", ready: true },
-    { label: "Sales", icon: Layers, href: "/sales", ready: true },
+  { label: "Sales", icon: Layers, href: "/sales", ready: true, access: "products.edit" },
 
   { label: "Staff", icon: UserCog, href: "/staff", ready: true, access: "staff.view" },
   { label: "Roles & Permissions", icon: ShieldCheck, href: "/roles", ready: true, access: "roles.view" },

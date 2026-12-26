@@ -22,6 +22,10 @@ export type Plan = {
   access: PortalModuleKey[];
   /** What the Aariy team does for them. Arranged by hand, so this is only a list to read. */
   services: string[];
+  /** Vendors on this plan, paid up or not. */
+  vendorCount: number;
+  /** Vendors whose access this plan decides today (an ended plan counts as Free). */
+  activeCount: number;
 };
 
 export type PaymentMethod = "BANK_TRANSFER" | "MOBILE_WALLET" | "CASH";
@@ -38,10 +42,14 @@ export type PlanPayment = {
   periodEnd: string;
 };
 
+export type VendorPlanStatus = "FREE" | "ACTIVE" | "EXPIRING" | "EXPIRED";
+
 export type VendorPlan = {
   vendorId: string;
   vendorName: string;
   planId: PlanId;
+  /** Worked out by the API. */
+  status: VendorPlanStatus;
   /** Current paid month, both days included. Null on Free. */
   periodStart: string | null;
   periodEnd: string | null;
@@ -49,7 +57,13 @@ export type VendorPlan = {
   payments: PlanPayment[];
 };
 
-export type VendorPlanStatus = "FREE" | "ACTIVE" | "EXPIRING" | "EXPIRED";
+export type VendorPlanQuery = {
+  page: number;
+  limit: number;
+  search?: string;
+  planId?: PlanId;
+  status?: VendorPlanStatus;
+};
 
 export type RecordPaymentDto = {
   planId: PlanId;

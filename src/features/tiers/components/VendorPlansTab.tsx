@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -11,26 +11,24 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/Table";
 import { toast } from "@/hooks/useToast";
-import { VendorPlan, VendorPlanStatus } from "../plans.types";
+import { PlanId, VendorPlan, VendorPlanStatus } from "../plans.types";
 import {
   daysLeftText,
   formatPkr,
-  nextPeriod,
-  sortVendorPlans,
-  vendorPlanStatus,
   vendorPlanStatusMap,
 } from "../plans.helpers";
 import { formatDay } from "../tiers.helpers";
-import { usePlansStore } from "../plans.store";
+import { usePlansStore, VENDORS_PER_PAGE } from "../plans.store";
 import { ChangePlanDialog } from "./ChangePlanDialog";
 import { VendorPlanDialog } from "./VendorPlanDialog";
 
 const ALL = "ALL";
-const PAGE_SIZE = 20;
+const SEARCH_DELAY_MS = 300;
 
 /** Every vendor's plan and paid month. Vendors who need to pay come first. */
 export function VendorPlansTab({ canManage }: { canManage: boolean }) {
-  const { plans, vendorPlans, recordPayment, moveToFree } = usePlansStore();
+  const { plans, vendorPlans, total, vendorsLoading, error } = usePlansStore();
+  const { fetchPlans, fetchVendors, recordPayment, moveToFree } = usePlansStore();
   const [search, setSearch] = useState("");
   const [planId, setPlanId] = useState(ALL);
   const [status, setStatus] = useState(ALL);
@@ -38,20 +36,24 @@ export function VendorPlansTab({ canManage }: { canManage: boolean }) {
   const [viewing, setViewing] = useState<VendorPlan | null>(null);
   const [changing, setChanging] = useState<VendorPlan | null>(null);
 
+  useEffect(() => {
+    if (!usePlansStore.getState().plans.length) fetchPlans();
+  }, [fetchPlans]);
+
   useEffect(() => setPage(1), [search, planId, status]);
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return sortVendorPlans(
-      vendorPlans.filter(
-        (v) =>
-          (!q || v.vendorName.toLowerCase().includes(q)) &&
-          (planId === ALL || v.planId === planId) &&
-          (status === ALL || vendorPlanStatus(v) === status),
-      ),
-    );
-  }, [vendorPlans, search, planId, status]);
-  const visible = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  useEffect(() => {
+    const load = () =>
+      fetchVendors({
+        page,
+        limit: VENDORS_PER_PAGE,
+        search,
+        planId: planId === ALL ? undefined : (planId as PlanId),
+        status: status === ALL ? undefined : (status as VendorPlanStatus),
+      });
+    const timer = setTimeout(load, search ? SEARCH_DELAY_MS : 0);
+    return () => clearTimeout(timer);
+  }, [fetchVendors, page, search, planId, status]);
 
   return (
     <>
@@ -104,15 +106,15 @@ export function VendorPlansTab({ canManage }: { canManage: boolean }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {visible.length === 0 ? (
+            {vendorPlans.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                  No vendors match these filters
+                  {vendorsLoading ? "Loading…" : error ?? "No vendors match these filters"}
                 </TableCell>
               </TableRow>
             ) : (
-              visible.map((v) => {
-                const s = vendorPlanStatus(v);
+              vendorPlans.map((v) => {
+                const s = v.status;
                 const last = v.payments[0];
                 const needsPayment = s === "EXPIRED" || s === "EXPIRING";
                 return (
@@ -170,7 +172,7 @@ export function VendorPlansTab({ canManage }: { canManage: boolean }) {
             )}
           </TableBody>
         </Table>
-        <Pagination page={page} total={rows.length} limit={PAGE_SIZE} onPageChange={setPage} className="mt-4" />
+        <Pagination page={page} total={total} limit={VENDORS_PER_PAGE} onPageChange={setPage} className="mt-4" />
       </Card>
 
       <VendorPlanDialog
@@ -187,21 +189,24 @@ export function VendorPlansTab({ canManage }: { canManage: boolean }) {
         vendor={changing}
         plans={plans}
         onClose={() => setChanging(null)}
-        onSave={(dto) => {
-          if (!changing) return;
-          const { end } = nextPeriod(changing, dto.planId);
-          recordPayment(changing.vendorId, dto);
+        onSave={async (dto) => {
+          if (!changing) return null;
+          const { error: failed, periodEnd } = await recordPayment(changing.vendorId, dto);
+          if (failed) return failed;
           toast({
             title: "Payment recorded",
-            description: `${changing.vendorName} is on ${plans.find((p) => p.id === dto.planId)?.name} until ${formatDay(end)}.`,
+            description: `${changing.vendorName} is on ${plans.find((p) => p.id === dto.planId)?.name} until ${formatDay(periodEnd)}.`,
           });
           setChanging(null);
+          return null;
         }}
-        onMoveToFree={() => {
-          if (!changing) return;
-          moveToFree(changing.vendorId);
+        onMoveToFree={async () => {
+          if (!changing) return null;
+          const failed = await moveToFree(changing.vendorId);
+          if (failed) return failed;
           toast({ title: `${changing.vendorName} is on Free now` });
           setChanging(null);
+          return null;
         }}
       />
     </>

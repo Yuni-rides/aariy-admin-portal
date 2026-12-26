@@ -1,107 +1,134 @@
 import { create } from "zustand";
-import { useAuthStore } from "@/features/auth/auth.store";
-import { CommissionRule, CommissionTarget, RateChange, RateDto, TaxBase, TaxRate } from "./tiers.types";
-import { COMMISSION_RULES_MOCK, RATE_CHANGES_MOCK } from "./tiers.mock";
+import { categoryApi } from "@/features/categories/categories.api";
+import { Category } from "@/features/categories/categories.types";
+import { apiErrorMessage } from "@/shared/helpers/apiError";
+import { TiersApi } from "./tiers.api";
+import { ruleText, toCommissionRule, toRateChange, toTaxRate } from "./tiers.helpers";
 import {
-  cancelPlanned,
-  dayBefore,
-  formatDay,
-  formatRate,
-  startRate,
-  targetKey,
-  targetName,
-  taxBaseMap,
-  todayIso,
-} from "./tiers.helpers";
+  ApiRule,
+  CommissionRule,
+  CommissionTarget,
+  PendingChange,
+  RateChange,
+  RateDto,
+  Ref,
+  Result,
+  RuleKind,
+  TaxBase,
+  TaxRate,
+} from "./tiers.types";
+
+/** These screens show rupees, so they only cover Pakistan's rates. */
+const MARKET = "PK";
 
 type TiersStore = {
+  /** Approved rates only: running, planned and ended. */
   commissionRules: CommissionRule[];
   taxes: TaxRate[];
+  /** Waiting for a second person, oldest first. */
+  pending: PendingChange[];
   /** Newest first. */
   changes: RateChange[];
+  vendors: Ref[];
+  categories: Category[];
+  loaded: boolean;
+  loading: boolean;
+  saving: boolean;
+  error: string | null;
 
   fetchTiers: () => Promise<void>;
-  saveCommission: (target: CommissionTarget, dto: RateDto) => void;
-  /** Back to the category or default rate from today. */
-  removeCommission: (target: CommissionTarget) => void;
-  cancelCommissionChange: (planned: CommissionRule) => void;
-  /** Rate 0 turns the tax off. */
-  saveTax: (base: TaxBase, dto: RateDto) => void;
-  cancelTaxChange: (planned: TaxRate) => void;
+  /** Vendor and category lists for the forms. */
+  fetchOptions: () => Promise<void>;
+  saveCommission: (target: CommissionTarget, dto: RateDto) => Promise<Result>;
+  /** Rate 0 = no tax. `vendorId` null = every vendor. */
+  saveTax: (base: TaxBase, vendorId: string | null, dto: RateDto) => Promise<Result>;
+  removeRule: (kind: RuleKind, id: string) => Promise<Result>;
+  decide: (approvalId: string, decision: "APPROVE" | "REJECT") => Promise<Result>;
 };
 
-const adminName = () => {
-  const user = useAuthStore.getState().user;
-  return [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Super admin";
-};
+const pendingOf = (kind: RuleKind, rules: ApiRule[]): PendingChange[] =>
+  rules.flatMap((r) =>
+    r.pendingApproval
+      ? [
+          {
+            approvalId: r.pendingApproval.id,
+            kind,
+            ruleId: r.id,
+            action: r.pendingApproval.action,
+            text: r.pendingApproval.action === "END" ? `Remove ${ruleText(r)}` : toRateChange(r).text,
+            by: r.pendingApproval.requestedBy,
+            at: r.pendingApproval.requestedAt,
+          },
+        ]
+      : [],
+  );
 
-let nextId = 0;
-const newId = (prefix: string) => `${prefix}-${Date.now()}-${nextId++}`;
+const approved = (rules: ApiRule[]) => rules.filter((r) => r.status === "APPROVED");
 
-/** UI only for now: everything stays in memory and resets on reload. */
-export const useTiersStore = create<TiersStore>((set) => {
-  const logged = (changes: RateChange[], text: string): RateChange[] => [
-    { id: newId("ch"), at: new Date().toISOString(), by: adminName(), text },
-    ...changes,
-  ];
-  const sameTarget = (t: CommissionTarget) => (r: CommissionRule) => targetKey(r) === targetKey(t);
+export const useTiersStore = create<TiersStore>((set, get) => {
+  /** Runs one change, then loads everything again so the screen shows what the server has. */
+  const save = async (run: () => Promise<string>): Promise<Result> => {
+    set({ saving: true });
+    try {
+      const message = await run();
+      await get().fetchTiers();
+      return { success: true, message };
+    } catch (err) {
+      return { success: false, message: apiErrorMessage(err, "Could not save this change") };
+    } finally {
+      set({ saving: false });
+    }
+  };
 
   return {
-    commissionRules: COMMISSION_RULES_MOCK,
+    commissionRules: [],
     taxes: [],
-    changes: RATE_CHANGES_MOCK,
+    pending: [],
+    changes: [],
+    vendors: [],
+    categories: [],
+    loaded: false,
+    loading: false,
+    saving: false,
+    error: null,
 
-    // TODO(api): load rates, taxes and the change history.
-    fetchTiers: async () => {},
+    fetchTiers: async () => {
+      set({ loading: true, error: null });
+      try {
+        const [allCommission, allTax] = await Promise.all([
+          TiersApi.getRules("commission"),
+          TiersApi.getRules("tax"),
+        ]);
+        const commission = allCommission.filter((r) => r.market === MARKET);
+        const tax = allTax.filter((r) => r.market === MARKET);
+        set({
+          commissionRules: approved(commission).map(toCommissionRule),
+          taxes: approved(tax).map(toTaxRate),
+          pending: [...pendingOf("commission", commission), ...pendingOf("tax", tax)].sort((a, b) =>
+            a.at.localeCompare(b.at),
+          ),
+          changes: [...commission, ...tax].map(toRateChange).sort((a, b) => b.at.localeCompare(a.at)),
+          loaded: true,
+        });
+      } catch (err) {
+        set({ error: apiErrorMessage(err, "Could not load the rates") });
+      } finally {
+        set({ loading: false });
+      }
+    },
 
-    // TODO(api): the backend must store the rate on each order when it is placed,
-    // so later changes never touch old orders.
-    saveCommission: (target, dto) =>
-      set((s) => ({
-        commissionRules: startRate(s.commissionRules, sameTarget(target), { ...target, ...dto, id: newId("cr") }),
-        changes: logged(
-          s.changes,
-          `${targetName(target)}: ${formatRate(dto.rateBps)} from ${formatDay(dto.effectiveFrom)}`,
-        ),
-      })),
+    fetchOptions: async () => {
+      try {
+        const [vendors, categories] = await Promise.all([TiersApi.getVendors(), categoryApi.getStoreTree()]);
+        set({ vendors, categories });
+      } catch (err) {
+        set({ error: apiErrorMessage(err, "Could not load vendors and categories") });
+      }
+    },
 
-    // TODO(api): end this rate.
-    removeCommission: (target) =>
-      set((s) => {
-        const today = todayIso();
-        const same = sameTarget(target);
-        return {
-          commissionRules: s.commissionRules
-            .filter((r) => !same(r) || r.effectiveFrom < today)
-            .map((r) => (same(r) && (!r.effectiveTo || r.effectiveTo >= today) ? { ...r, effectiveTo: dayBefore(today) } : r)),
-          changes: logged(s.changes, `${targetName(target)}: own rate removed`),
-        };
-      }),
-
-    // TODO(api): cancel the planned rate.
-    cancelCommissionChange: (planned) =>
-      set((s) => ({
-        commissionRules: cancelPlanned(s.commissionRules, planned, sameTarget(planned)),
-        changes: logged(s.changes, `${targetName(planned)}: change to ${formatRate(planned.rateBps)} cancelled`),
-      })),
-
-    // TODO(api): save the tax rate.
-    saveTax: (base, dto) =>
-      set((s) => ({
-        taxes: startRate(s.taxes, (r) => r.base === base, { ...dto, base, id: newId("tax") }),
-        changes: logged(
-          s.changes,
-          dto.rateBps
-            ? `${taxBaseMap[base].name}: ${formatRate(dto.rateBps)} from ${formatDay(dto.effectiveFrom)}`
-            : `${taxBaseMap[base].name}: turned off`,
-        ),
-      })),
-
-    // TODO(api): cancel the planned tax.
-    cancelTaxChange: (planned) =>
-      set((s) => ({
-        taxes: cancelPlanned(s.taxes, planned, (r) => r.base === planned.base),
-        changes: logged(s.changes, `${taxBaseMap[planned.base].name}: change to ${formatRate(planned.rateBps)} cancelled`),
-      })),
+    saveCommission: (target, dto) => save(() => TiersApi.createCommission(target, dto)),
+    saveTax: (base, vendorId, dto) => save(() => TiersApi.createTax(base, vendorId, dto)),
+    removeRule: (kind, id) => save(() => TiersApi.removeRule(kind, id)),
+    decide: (approvalId, decision) => save(() => TiersApi.decide(approvalId, decision)),
   };
 });
