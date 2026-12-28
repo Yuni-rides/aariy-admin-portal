@@ -9,6 +9,7 @@ import { useSettingsStore } from "../settings.store";
 import { SettingsTab } from "../settings.types";
 import { SETTINGS_TABS } from "../settings.helpers";
 import { HomeBannerTab } from "../banner/components/HomeBannerTab";
+import { FooterTab } from "./FooterTab";
 import { PagesTab } from "./PagesTab";
 import { PoliciesForm } from "./PoliciesForm";
 import { StoreInfoForm } from "./StoreInfoForm";
@@ -26,6 +27,9 @@ export default function SettingsPage() {
     policies,
     stamps,
     pages,
+    pagesLoaded,
+    pagesError,
+    fetchPages,
     fetchSettings,
     fetchSiteSettings,
     updateSiteSettings,
@@ -42,10 +46,9 @@ export default function SettingsPage() {
   }, [fetchSettings]);
 
   useEffect(() => {
-    if (tab === "STORE_INFO") {
-      fetchSiteSettings();
-    }
-  }, [tab, fetchSiteSettings]);
+    if (tab === "STORE_INFO" || tab === "FOOTER") fetchSiteSettings();
+    if (tab === "PAGES" || tab === "FOOTER") fetchPages();
+  }, [tab, fetchSiteSettings, fetchPages]);
 
   const notify = <T extends Result>(res: T) => {
     toast(
@@ -60,7 +63,7 @@ export default function SettingsPage() {
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold">Settings</h1>
-        <p className="text-[13px] text-muted-foreground">Storefront pages</p>
+        <p className="text-[13px] text-muted-foreground">Website info, pages and footer</p>
       </div>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
@@ -83,7 +86,7 @@ export default function SettingsPage() {
         ))}
       </div>
 
-      {tab === "STORE_INFO" ? (
+      {tab === "STORE_INFO" || tab === "FOOTER" ? (
         siteSettingsError ? (
           <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">
             {siteSettingsError}
@@ -94,12 +97,37 @@ export default function SettingsPage() {
               <Skeleton key={i} className="h-10 w-full" />
             ))}
           </Card>
+        ) : tab === "FOOTER" ? (
+          <FooterTab
+            footer={storeInfo.footer}
+            pages={pages}
+            saving={saving}
+            onSave={async (footer) => notify(await updateSiteSettings(footer))}
+          />
         ) : (
           <StoreInfoForm
             storeInfo={storeInfo}
             stamp={stamps?.storeInfo}
             saving={saving}
             onSave={async (info) => notify(await updateSiteSettings(info))}
+          />
+        )
+      ) : tab === "PAGES" ? (
+        pagesError ? (
+          <Card className="border-destructive/30 p-4 text-sm text-destructive shadow-none">{pagesError}</Card>
+        ) : !pagesLoaded ? (
+          <Card className="flex flex-col gap-3 rounded-2xl p-[18px] shadow-none">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </Card>
+        ) : (
+          <PagesTab
+            pages={pages}
+            saving={saving}
+            onSave={async (dto, publish, id) => notify(await savePage(dto, publish, id))}
+            onUnpublish={async (id) => notify(await unpublishPage(id))}
+            onDelete={async (id) => notify(await deletePage(id))}
           />
         )
       ) : error ? (
@@ -119,16 +147,8 @@ export default function SettingsPage() {
           saving={saving}
           onSave={async (p) => notify(await savePolicies(p))}
         />
-      ) : tab === "HOME_BANNER" ? (
-        <HomeBannerTab stamp={stamps?.homeBanner} saving={saving} />
       ) : (
-        <PagesTab
-          pages={pages}
-          saving={saving}
-          onSave={async (dto, publish, id) => notify(await savePage(dto, publish, id))}
-          onUnpublish={async (id) => notify(await unpublishPage(id))}
-          onDelete={async (id) => notify(await deletePage(id))}
-        />
+        <HomeBannerTab stamp={stamps?.homeBanner} saving={saving} />
       )}
     </div>
   );

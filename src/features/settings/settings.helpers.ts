@@ -14,6 +14,7 @@ export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: "STORE_INFO", label: "Store info" },
   { value: "POLICIES", label: "Policies" },
   { value: "PAGES", label: "Pages" },
+  { value: "FOOTER", label: "Footer" },
   { value: "HOME_BANNER", label: "Home banner" },
 ];
 
@@ -77,72 +78,6 @@ export function validatePolicies(p: {
   )
     e.confirmationTimeoutHours = `Whole hours from 1 to ${MAX_CONFIRMATION_TIMEOUT_HOURS}`;
   return e;
-}
-
-const escapeHtml = (s: string) =>
-  s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-
-/** Only http(s) and site-relative links survive, so pasted content can't inject javascript: URLs. */
-const safeUrl = (url: string) => (/^(https?:\/\/|\/)/i.test(url) ? url : "#");
-
-function inline(text: string) {
-  return text
-    .replace(
-      /!\[([^\]]*)\]\(([^)\s]+)\)/g,
-      (_, alt, url) =>
-        `<img src="${safeUrl(url)}" alt="${alt}" class="my-2 max-w-full rounded-lg" />`,
-    )
-    .replace(
-      /\[([^\]]+)\]\(([^)\s]+)\)/g,
-      (_, label, url) =>
-        `<a href="${safeUrl(url)}" class="text-primary underline" target="_blank" rel="noopener noreferrer">${label}</a>`,
-    )
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
-}
-
-export function renderMarkdown(md: string) {
-  const lines = escapeHtml(md).split(/\r?\n/);
-  const html: string[] = [];
-  let list: string[] = [];
-  let para: string[] = [];
-  const flushList = () => {
-    if (list.length)
-      html.push(
-        `<ul class="my-2 list-disc pl-5">${list.map((l) => `<li>${inline(l)}</li>`).join("")}</ul>`,
-      );
-    list = [];
-  };
-  const flushPara = () => {
-    if (para.length) html.push(`<p class="my-2">${inline(para.join(" "))}</p>`);
-    para = [];
-  };
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (/^##\s+/.test(line)) {
-      flushList();
-      flushPara();
-      html.push(
-        `<h2 class="mb-2 mt-4 text-lg font-semibold">${inline(line.replace(/^##\s+/, ""))}</h2>`,
-      );
-    } else if (/^[-*]\s+/.test(line)) {
-      flushPara();
-      list.push(line.replace(/^[-*]\s+/, ""));
-    } else if (!line) {
-      flushList();
-      flushPara();
-    } else {
-      flushList();
-      para.push(line);
-    }
-  }
-  flushList();
-  flushPara();
-  return html.join("");
 }
 
 export const MAX_BANNER_SLIDES = 3;
@@ -287,3 +222,7 @@ export const brandUrl = (seller: Pick<Seller, "slug" | "name">) =>
     "";
   return base ? `${base.replace(/\/$/, "")}/${keyOrUrl.replace(/^\//, "")}` : null;
 };
+
+/** Sign-in and checkout link to the built-in policies, so they always stay on the storefront. */
+export const canUnpublish = (page: { isSystem: boolean; path: string }) =>
+  !(page.isSystem && page.path.startsWith("/policies/"));

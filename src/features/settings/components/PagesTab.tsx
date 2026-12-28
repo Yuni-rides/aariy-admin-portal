@@ -17,12 +17,13 @@ import {
   META_DESCRIPTION_MAX,
   META_TITLE_MAX,
   SLUG_PATTERN,
+  canUnpublish,
   formatStamp,
   pageStatusLabelMap,
   pageStatusToneMap,
-  renderMarkdown,
 } from "../settings.helpers";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { PageMarkdown } from "./PageMarkdown";
 
 type Result = { success: boolean; message: string };
 
@@ -63,6 +64,9 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
   const isNew = selectedId === NEW;
   const base = page ? toDto(page) : EMPTY;
   const dirty = !sameDto(form, base);
+  const slugChanged = page?.status === "PUBLISHED" && form.slug !== page.slug;
+  /** What comes before the slug: "/policies/", "/pages/" or "/". */
+  const addressStart = page ? page.path.slice(0, -page.slug.length) : "/pages/";
 
   // Load the selected page into the form.
   useEffect(() => {
@@ -130,7 +134,7 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{p.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">/{p.slug}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{p.path}</span>
                 </span>
                 <StatusBadge tone={pageStatusToneMap[p.status]}>{pageStatusLabelMap[p.status]}</StatusBadge>
               </button>
@@ -169,6 +173,7 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
             <h2 className="text-[15px] font-semibold">{isNew ? "New page" : page?.title}</h2>
             <div className="flex items-center gap-2">
               {dirty && <StatusBadge tone="warning">Not saved</StatusBadge>}
+              {!dirty && page?.hasUnpublishedChanges && <StatusBadge tone="warning">Draft not published</StatusBadge>}
               {page && (
                 <StatusBadge tone={pageStatusToneMap[page.status]}>{pageStatusLabelMap[page.status]}</StatusBadge>
               )}
@@ -193,11 +198,12 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
             <div>
               <Label htmlFor="pg-slug" className={labelClass}>URL slug</Label>
               <div className="flex h-11 items-center overflow-hidden rounded-[10px] border border-input bg-white focus-within:ring-1 focus-within:ring-ring">
-                <span className="pl-3 text-sm text-muted-foreground">/</span>
+                <span className="pl-3 text-sm text-muted-foreground">{addressStart}</span>
                 <input
                   id="pg-slug"
                   className="h-full min-w-0 flex-1 bg-transparent pr-3 text-sm outline-none"
                   value={form.slug}
+                  disabled={page?.isSystem}
                   aria-invalid={!!errors.slug}
                   onChange={(e) => {
                     setSlugTouched(true);
@@ -208,10 +214,13 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
               {errors.slug ? (
                 <p className="mt-1 text-xs text-destructive">{errors.slug}</p>
               ) : (
-                page?.status === "PUBLISHED" &&
-                form.slug !== page.slug && (
-                  <p className="mt-1 text-xs text-[#8A5A00]">Changing the URL breaks links to /{page.slug}.</p>
-                )
+                <p className={cn("mt-1 text-xs", slugChanged ? "text-[#8A5A00]" : "text-muted-foreground")}>
+                  {page?.isSystem
+                    ? "The address of a built-in page is fixed."
+                    : slugChanged
+                      ? `Publish to change it. Links to ${page?.path} will stop working.`
+                      : null}
+                </p>
               )}
             </div>
           </div>
@@ -277,7 +286,7 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
             >
               <Eye /> Preview
             </Button>
-            {page?.status === "PUBLISHED" && (
+            {page?.status === "PUBLISHED" && canUnpublish(page) && (
               <Button
                 type="button"
                 variant="ghost"
@@ -303,7 +312,7 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
 
           {page && (
             <p className="text-[13px] text-muted-foreground">
-              Last edited by {page.updatedBy}, {formatStamp(page.updatedAt)}. Every change is logged.
+              {page.updatedBy ? `Last edited by ${page.updatedBy}, ${formatStamp(page.updatedAt)}.` : "Not edited yet."} Every change is logged.
               {page.status === "PUBLISHED" && dirty && " Saving a draft keeps the published version live."}
             </p>
           )}
@@ -315,20 +324,20 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
         <div className="flex max-h-[85vh] flex-col rounded-2xl bg-white shadow-lg">
           <div className="flex items-center justify-between gap-3 border-b px-6 py-4">
             <div className="min-w-0">
-              <p className="truncate text-xs text-muted-foreground">Preview · /{form.slug || "…"}</p>
+              <p className="truncate text-xs text-muted-foreground">Preview · {page?.isSystem ? page.path : `${addressStart}${form.slug || "…"}`}</p>
               <h2 className="truncate text-lg font-semibold">{form.metaTitle || form.title || "Untitled page"}</h2>
             </div>
             <Button variant="secondary" className="cursor-pointer rounded-[10px]" onClick={() => setPreviewOpen(false)}>
               Close
             </Button>
           </div>
-          <div
-            className="overflow-y-auto px-6 py-4 text-sm leading-relaxed"
-            // renderMarkdown escapes the input and only emits its own tags.
-            dangerouslySetInnerHTML={{
-              __html: renderMarkdown(form.content) || '<p class="text-muted-foreground">No content yet.</p>',
-            }}
-          />
+          <div className="overflow-y-auto px-6 py-4 text-sm leading-relaxed">
+            {form.content.trim() ? (
+              <PageMarkdown>{form.content}</PageMarkdown>
+            ) : (
+              <p className="text-muted-foreground">No content yet.</p>
+            )}
+          </div>
         </div>
       </Modal>
 
@@ -348,7 +357,7 @@ export function PagesTab({ pages, saving, onSave, onUnpublish, onDelete }: Pages
       <ConfirmDialog
         open={confirmDelete}
         title={`Delete ${page?.title ?? "this page"}?`}
-        description={`/${page?.slug ?? ""} will stop working on the storefront. This can't be undone.`}
+        description={`${page?.path ?? "This page"} will stop working on the storefront. This can't be undone.`}
         confirmLabel="Delete page"
         destructive
         loading={saving}

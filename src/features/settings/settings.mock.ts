@@ -1,7 +1,5 @@
-// TEMPORARY: mock data until the settings API is ready.
-// Delete this file once settings.api.ts is wired into the store.
-// Policy text below is placeholder only; legal pages get their text from counsel.
-import { EditStamp, HomeBanner, Policies, StoreInfo, StorefrontPage } from "./settings.types";
+// TEMPORARY: the Policies tab has no API yet.
+import { EditStamp, Policies } from "./settings.types";
 
 const OPS = "Sara Malik (Finance)";
 
@@ -57,40 +55,3 @@ const PLACEHOLDER_HERO =
 //     },
 //   ],
 // };
-
-const placeholder = (title: string) =>
-  `## ${title}\n\n[Page content, written or pasted by staff. Text for legal pages comes from counsel.]`;
-
-const page = (
-  id: string,
-  title: string,
-  slug: string,
-  status: StorefrontPage["status"],
-  content = placeholder(title),
-): StorefrontPage => ({
-  id,
-  title,
-  slug,
-  content,
-  metaTitle: `${title} | Aariy`,
-  metaDescription: "",
-  status,
-  isSystem: true,
-  updatedBy: OPS,
-  updatedAt: "2026-11-05T12:00:00Z",
-  publishedAt: status === "PUBLISHED" ? "2026-11-05T12:00:00Z" : null,
-});
-
-export const PAGES_MOCK: StorefrontPage[] = [
-  page(
-    "contact",
-    "Contact us",
-    "contact",
-    "PUBLISHED",
-    "## Contact us\n\nWe reply within one working day.\n\n- **Email:** support@aariy.example\n- **WhatsApp:** +92 300 0000000\n\nFor order questions, keep your order number (e.g. ARY-1042) ready.",
-  ),
-  page("privacy", "Privacy policy", "privacy-policy", "DRAFT"),
-  page("terms", "Terms & Conditions", "terms", "DRAFT"),
-  page("returns", "Returns policy", "returns", "DRAFT"),
-  page("shipping", "Shipping policy", "shipping", "DRAFT"),
-];

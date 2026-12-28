@@ -1,11 +1,10 @@
 import { create } from "zustand";
 import { useAuthStore } from "@/features/auth/auth.store";
-import { EditStamp, Policies, SavePageDto, StoreInfo, StorefrontPage, UpdateSiteSettingsPayload } from "./settings.types";
-import { PAGES_MOCK, POLICIES_MOCK, STAMPS_MOCK } from "./settings.mock";
+import { EditStamp, Policies, SavePageDto, StoreInfo, StorefrontPage, UpdateSiteSettingsPayload, FooterPayload } from "./settings.types";
+import { POLICIES_MOCK, STAMPS_MOCK } from "./settings.mock";
 import {
   MAX_CONFIRMATION_TIMEOUT_HOURS,
   MAX_RETURN_WINDOW_DAYS,
-  SLUG_PATTERN,
 } from "./settings.helpers";
 import { SettingApi } from "./settings.api";
 
@@ -23,15 +22,24 @@ type SettingsStore = {
   policies: Policies | null;
   stamps: Record<"storeInfo" | "policies" | "homeBanner", EditStamp> | null;
   pages: StorefrontPage[];
+  pagesLoaded: boolean;
+  pagesError: string | null;
 
   fetchSettings: () => Promise<void>;
   fetchSiteSettings: (force?: boolean) => Promise<void>;
-  updateSiteSettings: (info: UpdateSiteSettingsPayload) => Promise<Result>;
+  updateSiteSettings: (info: UpdateSiteSettingsPayload | FooterPayload) => Promise<Result>;
 
   savePolicies: (policies: Policies) => Promise<Result>;
+  fetchPages: () => Promise<void>;
   savePage: (dto: SavePageDto, publish: boolean, id?: string) => Promise<Result & { id?: string }>;
   unpublishPage: (id: string) => Promise<Result>;
   deletePage: (id: string) => Promise<Result>;
+};
+
+/** The API's own words when it has them (a string, or a list from its field checks). */
+const apiMessage = (e: unknown, fallback: string): string => {
+  const message = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  return (Array.isArray(message) ? message[0] : message) || fallback;
 };
 
 const actorName = () => {
@@ -56,6 +64,8 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   policies: null,
   stamps: null,
   pages: [],
+  pagesLoaded: false,
+  pagesError: null,
 
   // Baaki tabs (mock jab tak unki API na aaye)
   fetchSettings: async () => {
@@ -65,7 +75,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       set({
         policies: POLICIES_MOCK,
         stamps: STAMPS_MOCK,
-        pages: PAGES_MOCK,
         loaded: true,
         loading: false,
       });
@@ -96,7 +105,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 
-updateSiteSettings: async (payload: UpdateSiteSettingsPayload) => {
+updateSiteSettings: async (payload: UpdateSiteSettingsPayload | FooterPayload) => {
   set({ saving: true });
   try {
     const res = await SettingApi.updateSiteSettings(payload);
@@ -106,11 +115,11 @@ updateSiteSettings: async (payload: UpdateSiteSettingsPayload) => {
         ? { ...s.stamps, storeInfo: stamp(res.data?.updatedAt) }
         : s.stamps,
     }));
-    return { success: true, message: res.message || "Store info saved" };
+    return { success: true, message: res.message || "Website info saved" };
   } catch (e: any) {
     return {
       success: false,
-      message: e?.response?.data?.message ?? "Couldn't save store info",
+      message: e?.response?.data?.message ?? "Couldn't save the website info",
     };
   } finally {
     set({ saving: false });
@@ -130,77 +139,70 @@ updateSiteSettings: async (payload: UpdateSiteSettingsPayload) => {
     return { success: true, message: "Policies saved. They apply from now on." };
   },
 
-  savePage: async (dto, publish, id) => {
-    const pages = get().pages;
-    const slug = dto.slug.trim();
-    if (!dto.title.trim()) return { success: false, message: "Page title is required" };
-    if (!SLUG_PATTERN.test(slug))
-      return { success: false, message: "Use lowercase letters, numbers and dashes in the URL slug" };
-    if (pages.some((p) => p.slug === slug && p.id !== id))
-      return { success: false, message: `/${slug} is already used by another page` };
-    if (publish && !dto.content.trim())
-      return { success: false, message: "Add content before publishing" };
-
-    set({ saving: true });
-    const s = stamp();
-    const fields = {
-      ...dto,
-      title: dto.title.trim(),
-      slug,
-      updatedBy: s.updatedBy,
-      updatedAt: s.updatedAt,
-    };
-    let pageId = id;
-    if (id) {
-      set({
-        pages: pages.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                ...fields,
-                status: publish ? "PUBLISHED" : p.status,
-                publishedAt: publish ? s.updatedAt : p.publishedAt,
-              }
-            : p,
-        ),
-      });
-    } else {
-      pageId = `page-${Date.now()}`;
-      set({
-        pages: [
-          ...pages,
-          {
-            id: pageId,
-            ...fields,
-            status: publish ? "PUBLISHED" : "DRAFT",
-            isSystem: false,
-            publishedAt: publish ? s.updatedAt : null,
-          },
-        ],
-      });
+  fetchPages: async () => {
+    if (get().pagesLoaded) return;
+    set({ pagesError: null });
+    try {
+      set({ pages: await SettingApi.getPages(), pagesLoaded: true });
+    } catch (e) {
+      set({ pagesError: apiMessage(e, "Couldn't load the pages") });
     }
-    set({ saving: false });
-    return { success: true, message: publish ? `Published at /${slug}` : "Draft saved", id: pageId };
+  },
+
+  savePage: async (dto, publish, id) => {
+    set({ saving: true });
+    try {
+      const page = get().pages.find((p) => p.id === id);
+      const text = { ...dto, title: dto.title.trim(), slug: dto.slug.trim() };
+      // A built-in page's address is fixed, so it isn't sent.
+      const { slug, ...rest } = text;
+      const payload = {
+        ...rest,
+        ...(page?.isSystem ? {} : { slug }),
+        ...(publish ? { status: "PUBLISHED" as const } : {}),
+      };
+      const { data } = id
+        ? await SettingApi.updatePage(id, payload)
+        : await SettingApi.createPage(payload);
+      set((s) => ({
+        pages: id ? s.pages.map((p) => (p.id === id ? data : p)) : [...s.pages, data],
+      }));
+      return {
+        success: true,
+        message: publish ? `Published at ${data.path}` : "Draft saved",
+        id: data.id,
+      };
+    } catch (e) {
+      return { success: false, message: apiMessage(e, "Couldn't save the page") };
+    } finally {
+      set({ saving: false });
+    }
   },
 
   unpublishPage: async (id) => {
-    const page = get().pages.find((p) => p.id === id);
-    if (!page || page.status !== "PUBLISHED") return { success: false, message: "Page isn't published" };
     set({ saving: true });
-    const s = stamp();
-    set({
-      pages: get().pages.map((p) => (p.id === id ? { ...p, status: "DRAFT", ...s } : p)),
-      saving: false,
-    });
-    return { success: true, message: `${page.title} is no longer on the storefront` };
+    try {
+      const { data } = await SettingApi.updatePage(id, { status: "DRAFT" });
+      set((s) => ({ pages: s.pages.map((p) => (p.id === id ? data : p)) }));
+      return { success: true, message: `${data.title} is no longer on the storefront` };
+    } catch (e) {
+      return { success: false, message: apiMessage(e, "Couldn't unpublish the page") };
+    } finally {
+      set({ saving: false });
+    }
   },
 
   deletePage: async (id) => {
-    const page = get().pages.find((p) => p.id === id);
-    if (!page) return { success: false, message: "Page not found" };
-    if (page.isSystem) return { success: false, message: "Policy and contact pages can't be deleted" };
+    const title = get().pages.find((p) => p.id === id)?.title ?? "Page";
     set({ saving: true });
-    set({ pages: get().pages.filter((p) => p.id !== id), saving: false });
-    return { success: true, message: `${page.title} deleted` };
+    try {
+      await SettingApi.deletePage(id);
+      set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
+      return { success: true, message: `${title} deleted` };
+    } catch (e) {
+      return { success: false, message: apiMessage(e, "Couldn't delete the page") };
+    } finally {
+      set({ saving: false });
+    }
   },
 }));

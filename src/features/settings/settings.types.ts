@@ -1,22 +1,27 @@
 import { Product } from "../products/products.types";
 
-export type SettingsTab = "STORE_INFO" | "POLICIES" | "PAGES" | "HOME_BANNER";
+export type SettingsTab = "STORE_INFO" | "POLICIES" | "PAGES" | "FOOTER" | "HOME_BANNER";
 
 export type PageStatus = "DRAFT" | "PUBLISHED";
 
 export type StorefrontPage = {
   id: string;
   title: string;
-  /** Path on the storefront without the leading slash, e.g. "privacy-policy". */
+  /** The end of the address, e.g. "size-guide". Fixed for built-in pages. */
   slug: string;
+  /** Where the page is on the storefront, e.g. "/policies/privacy" or "/pages/size-guide". */
+  path: string;
   /** Markdown written or pasted by staff. Legal text comes from counsel. */
   content: string;
   metaTitle: string;
   metaDescription: string;
   status: PageStatus;
+  /** Saved changes that shoppers do not see until the page is published again. */
+  hasUnpublishedChanges: boolean;
   /** System pages (policies, contact) are linked from checkout and the footer, so they can't be deleted. */
   isSystem: boolean;
-  updatedBy: string;
+  /** null: still the text the website started with. */
+  updatedBy: string | null;
   updatedAt: string;
   publishedAt?: string | null;
 };
@@ -73,6 +78,12 @@ export type SettingsResponse = {
 
 
 
+export type FooterLink = { label: string; url: string };
+export type FooterGroup = { title: string; links: FooterLink[] };
+
+/** PATCH /admin/site-settings from the Footer tab. The columns replace the old ones. */
+export type FooterPayload = { footerText: string | null; footerGroups: FooterGroup[] };
+
 //new
 export type StoreInfo = {
   name: string;
@@ -93,6 +104,8 @@ export type StoreInfo = {
   footer: {
     text: string | null;
     copyright: string | null;
+    /** Link columns, in the order they show. */
+    groups: FooterGroup[];
   };
   logoUrl: string | null;
   faviconUrl: string | null;
@@ -166,3 +179,12 @@ market: {
     language?: string | null,
 },
 };
+
+type ApiResponse<T> = { status: boolean; code: string; message: string; data: T };
+export type PageListResponse = ApiResponse<{
+  data: StorefrontPage[];
+  meta: { page: number; limit: number; total: number };
+}>;
+export type PageResponse = ApiResponse<StorefrontPage>;
+/** Only what changed. `status` publishes the page or takes it off the storefront. */
+export type PagePayload = Partial<SavePageDto> & { status?: PageStatus };
